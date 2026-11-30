@@ -22,19 +22,6 @@ Each table entry counts correct held-out predictions out of 880. Bold marks the 
 
 ![SGD confusion matrices for the selected settings on all 880 development coins](results/ijepa_sgd/confusion_matrices.png)
 
-## Earlier L-BFGS validation results
-
-The earlier experiment trained all four classifiers with L-BFGS on the complete five-fold development split. Each panel pools the held-out predictions for 880 coins.
-
-| Encoder features | Head | Correct / 880 | Validation accuracy | Missed defects | Good coins flagged |
-|---|---|---:|---:|---:|---:|
-| Layer 32 | Linear | 784 / 880 | 89.1% | 75 | 21 |
-| Layer 32 | BatchNorm + Linear | 799 / 880 | 90.8% | 57 | 24 |
-| Last four layers | Linear | 801 / 880 | 91.0% | 58 | 21 |
-| Last four layers | BatchNorm + Linear | 804 / 880 | 91.4% | 53 | 23 |
-
-![Five-fold L-BFGS validation confusion matrices for all four classifiers](results/ijepa_linear_probe/confusion_matrices.png)
-
 ## Data split
 
 `prepare_data.py` has already pooled the production and circulation datasets and created three CSV files. It reserves the original good training images for self-supervised learning. It splits the original test images evenly between supervised development and final testing, preserving the proportions of the good and defect categories as closely as possible.
@@ -75,7 +62,7 @@ Mini-batch stochastic gradient descent (SGD) adjusts the classifier weights afte
 | Epochs | 5, 10, 20 | One epoch visits all 704 training coins once. |
 | Classifier batch size | 32 | Each epoch takes 22 updates, one for every batch of 32 coins. |
 | Momentum | 0.0 | Each update uses the current batch's gradient alone. |
-| L2 coefficient (`λ`) | 1/704 (`0.0014204545454545455`) | Adds `λ/2` times the sum of squared weights to the loss. This preserves the penalty strength used with `C=1` in the earlier 704-coin training folds. |
+| L2 coefficient (`λ`) | 1/704 (`0.0014204545454545455`) | Adds `λ/2` times the sum of squared weights to the loss. |
 | Shuffle seed | 42 | Makes the shuffled order of the training coins reproducible across fits. |
 
 For each of the four classifiers, compare all nine combinations of learning rate and epoch count. Rotate which fold is held out until every coin has a validation prediction. Select the combination with the most correct predictions over the 880 coins. Ties go to the first combination in configuration order, comparing learning rates first and then epoch counts.
@@ -117,8 +104,6 @@ JEPA/
 │   └── run_linear_probe.py            # Reads the folds, fits all four probes, and draws the matrices
 ├── requirements-ijepa.txt             # Python packages used by the experiment
 ├── results/
-│   ├── ijepa_linear_probe/
-│   │   └── confusion_matrices.png     # Earlier L-BFGS result
 │   └── ijepa_sgd/
 │       └── confusion_matrices.png     # Five-fold SGD tuning result
 └── vendor/
