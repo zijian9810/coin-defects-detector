@@ -1,7 +1,7 @@
-# Relative paths start at the project root. Command-line paths can override them.
+# Relative paths start at the repository root. Command-line paths can override them.
 manifest: processed_data/supervised_5fold.csv
 checkpoint: pretrained/IN1K-vit.h.14-300e.pth.tar
-output: results/ijepa_linear_probe/confusion_matrices.png
+output: JEPA/results/ijepa_linear_probe/confusion_matrices.png
 device: auto
 batch_size: 4
 probe:
