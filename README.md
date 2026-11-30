@@ -6,7 +6,7 @@ This repository compares methods for classifying manufacturing and circulation c
 
 | Method | Validation result |
 |---|---|
-| [Frozen I-JEPA linear probe](JEPA/README.md) | Best of four configurations: 804 of 880 correct (91.4%) using the last four encoder layers and a batch-normalized linear head. |
+| [Frozen I-JEPA linear probe](JEPA/README.md) | The best SGD setting classified 806 of 880 development coins correctly (91.6%) using the last four encoder layers, BatchNorm, a learning rate of 0.01, and 20 epochs. |
 
 ## Shared data
 

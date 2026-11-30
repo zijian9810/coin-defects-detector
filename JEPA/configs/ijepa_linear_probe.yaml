@@ -1,9 +1,14 @@
-# Relative paths start at the repository root. Command-line paths can override them.
+# Relative paths start at the repository root.
 manifest: processed_data/supervised_5fold.csv
 checkpoint: pretrained/IN1K-vit.h.14-300e.pth.tar
-output: JEPA/results/ijepa_linear_probe/confusion_matrices.png
+output: JEPA/results/ijepa_sgd/confusion_matrices.png
 device: auto
-batch_size: 4
-probe:
-  C: 1.0
-  max_iter: 1000
+encoder_batch_size: 4
+seed: 42
+optimizer:
+  SGD:
+    learning_rates: [0.001, 0.01, 0.1]
+    epochs: [5, 10, 20]
+    batch_size: 32
+    momentum: 0.0
+    l2_strength: 0.0014204545454545455  # 1 / 704, matching the earlier full-fold penalty
