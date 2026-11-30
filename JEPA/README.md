@@ -60,9 +60,10 @@ Each cell shows a coin count. The diagonal counts are the correct predictions. T
 
 ## Running the experiment
 
-Use Python 3.12 with the packages in `requirements-ijepa.txt`. Run from the project root with the existing fold CSV and [Meta's original ImageNet-1K ViT-H/14 checkpoint](https://dl.fbaipublicfiles.com/ijepa/IN1K-vit.h.14-300e.pth.tar). The loader selects the `target_encoder` weights from this checkpoint.
+Run the commands below from the repository root with Python 3.12. The first command fetches the pinned version of Meta's I-JEPA source. The loader creates Meta's `vit_huge` encoder with 14-pixel patches and loads the `target_encoder` weights directly from the [ImageNet-1K ViT-H/14 checkpoint](https://dl.fbaipublicfiles.com/ijepa/IN1K-vit.h.14-300e.pth.tar).
 
 ```bash
+git submodule update --init JEPA/vendor/ijepa
 python -m pip install -r JEPA/requirements-ijepa.txt
 python JEPA/experiments/run_linear_probe.py \
   --manifest processed_data/supervised_5fold.csv \
@@ -84,7 +85,9 @@ JEPA/
 │   ├── ijepa_features.py              # Loads the frozen target weights and pools patch features
 │   └── run_linear_probe.py            # Reads the folds, fits all four probes, and draws the matrices
 ├── requirements-ijepa.txt             # Python packages used by the experiment
-└── results/
-    └── ijepa_linear_probe/
-        └── confusion_matrices.png     # Sole experiment output
+├── results/
+│   └── ijepa_linear_probe/
+│       └── confusion_matrices.png     # Sole experiment output
+└── vendor/
+    └── ijepa/                         # Pinned copy of Meta's upstream repository (Git submodule)
 ```
