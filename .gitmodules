@@ -1,0 +1,3 @@
+[submodule "JEPA/vendor/ijepa"]
+	path = JEPA/vendor/ijepa
+	url = https://github.com/facebookresearch/ijepa.git
