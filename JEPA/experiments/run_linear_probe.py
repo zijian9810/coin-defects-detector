@@ -14,7 +14,8 @@ from torch import nn
 from ijepa_features import extract_features
 
 
-ROOT = Path(__file__).resolve().parents[1]
+METHOD_DIR = Path(__file__).resolve().parents[1]
+ROOT = METHOD_DIR.parent
 
 
 def read_split(manifest):
@@ -143,7 +144,7 @@ def save_confusion_matrices(matrices, output_path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", type=Path, default=ROOT / "configs/ijepa_linear_probe.yaml")
+    parser.add_argument("--config", type=Path, default=METHOD_DIR / "configs/ijepa_linear_probe.yaml")
     parser.add_argument("--manifest", type=Path, help="Path to the existing supervised_5fold.csv")
     parser.add_argument("--checkpoint", type=Path, help="Meta's original ViT-H/14 training checkpoint")
     parser.add_argument("--device", choices=["auto", "cuda", "mps", "cpu"])
