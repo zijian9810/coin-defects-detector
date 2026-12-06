@@ -1,4 +1,4 @@
-"""Train and validate four coin classifiers using frozen I-JEPA features."""
+"""Train a last-four-block BatchNorm + linear probe on frozen I-JEPA features."""
 import argparse
 import csv
 import hashlib
@@ -12,19 +12,8 @@ from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 
 
-
 JEPA_DIR = Path(__file__).resolve().parents[1]
 ROOT = JEPA_DIR.parent
-
-
-def read_split(manifest):
-    """Read one image path, binary label, and validation fold for each coin."""
-    with manifest.open(newline="", encoding="utf-8-sig") as file:
-        rows = list(csv.DictReader(file))
-    paths = [(manifest.parent / row["path"]).resolve() for row in rows]
-    labels = [int(row["label"]) for row in rows]
-    folds = [int(row["fold"]) for row in rows]
-    return paths, torch.tensor(labels), torch.tensor(folds)
 
 
 def fit_model(train_features, train_labels, *, learning_rate, epochs, batch_size,
@@ -59,6 +48,7 @@ def fit_model(train_features, train_labels, *, learning_rate, epochs, batch_size
             loss.backward()
             optimizer.step()
     return model.eval()
+
 
 
 def evaluate_probes(layer32_features, last4_features, labels, folds, *, learning_rate, epochs,
@@ -124,33 +114,6 @@ def save_confusion_matrices(matrices, settings, output_path):
     figure.savefig(output_path, dpi=180)
 
 
-def legacy_main(config):
-    from ijepa_features import extract_features
-    paths, labels, folds = read_split(ROOT / config["manifest"])
-
-    features = extract_features(paths, ROOT / config["checkpoint"],
-                                batch_size=config["encoder_batch_size"], device=config["device"])
-    # Each coin has four vectors in block order 29, 30, 31, 32.
-    layer32 = features[:, -1, :]
-    last_four = features.flatten(start_dim=1)
-    sgd = config["optimizer"]["SGD"]
-    best_matrices = {}
-    best_settings = {}
-    for learning_rate in sgd["learning_rates"]:
-        for epochs in sgd["epochs"]:
-            matrices = evaluate_probes(
-                layer32, last_four, labels, folds, learning_rate=learning_rate, epochs=epochs,
-                batch_size=sgd["batch_size"], momentum=sgd["momentum"],
-                l2_strength=sgd["l2_strength"], seed=config["seed"],
-            )
-            for name, counts in matrices.items():
-                # The diagonal counts the coins classified correctly across all five folds.
-                if name not in best_matrices or counts.trace() > best_matrices[name].trace():
-                    best_matrices[name] = counts
-                    best_settings[name] = (learning_rate, epochs)
-
-    save_confusion_matrices(best_matrices, best_settings, ROOT / config["output"])
-
 def load_manifest(manifest, variant, dataset_root=None):
     from preprocess_coins import image_id, read_csv, VERSION
     rows = read_csv(manifest)
@@ -199,7 +162,7 @@ def extract_fixed_features(paths, checkpoint, batch_size, device):
     return np.concatenate(features)
 
 
-def fixed_probe(config, args):
+def load_probe_data(config, args):
     manifest = args.manifest or ROOT / config['manifest']
     rows, ids, labels, folds, paths = load_manifest(manifest, config['variant'], args.dataset_root)
     expected = cache_metadata(ids, labels, folds, config['variant'])
@@ -210,13 +173,18 @@ def fixed_probe(config, args):
                 raise ValueError('Feature cache does not match image order, split, or preprocessing')
             features = saved['features']
     else:
-        torch.set_num_threads(config.get('encoder_threads', 6))
+        torch.set_num_threads(6)
         features = extract_fixed_features(paths, args.checkpoint or ROOT / config['checkpoint'],
                                           config['encoder_batch_size'], config['device'])
         cache.parent.mkdir(parents=True, exist_ok=True)
         np.savez(cache, features=features, metadata=json.dumps(expected))
     if features.shape != (len(rows), 4, 1280) or features.dtype != np.float32 or not np.isfinite(features).all():
         raise ValueError('Expected finite float32 features with shape [N, 4, 1280]')
+    return rows, ids, labels, folds, features
+
+
+def fixed_probe(config, args):
+    rows, ids, labels, folds, features = load_probe_data(config, args)
     torch.set_num_threads(1)
     torch.manual_seed(config['seed'])
     x = torch.from_numpy(features.reshape(len(rows), -1)).double()
@@ -253,25 +221,64 @@ def fixed_probe(config, args):
     print(json.dumps(result), flush=True)
 
 
+def run_grid(config, args, grid):
+    """Repeat the previous nine-setting sweep over all four probe heads."""
+    _, _, labels, folds, features = load_probe_data(config, args)
+    torch.set_num_threads(1)
+    torch.manual_seed(config['seed'])
+    best_matrices, best_settings = {}, {}
+    trials = []
+    for learning_rate in grid['learning_rates']:
+        for epochs in grid['epochs']:
+            matrices = evaluate_probes(
+                features[:, -1, :], features.reshape(len(features), -1), labels, folds,
+                learning_rate=learning_rate, epochs=epochs,
+                batch_size=config['batch_size'], momentum=config['momentum'],
+                l2_strength=config['l2_strength'], seed=config['seed'])
+            trials.append(dict(learning_rate=learning_rate, epochs=epochs,
+                               correct={name: int(cm.trace()) for name, cm in matrices.items()}))
+            for name, cm in matrices.items():
+                if name not in best_matrices or cm.trace() > best_matrices[name].trace():
+                    best_matrices[name] = cm
+                    best_settings[name] = (learning_rate, epochs)
+    output = args.output_dir or ROOT / 'JEPA/runs/sgd_grid'
+    output.mkdir(parents=True, exist_ok=True)
+    save_confusion_matrices(best_matrices, best_settings, output / 'confusion_matrices.png')
+    result = dict(trials=trials, best_settings=best_settings,
+                  confusion_matrices={name: cm.tolist() for name, cm in best_matrices.items()})
+    (output / 'results.json').write_text(json.dumps(result, indent=2) + '\n')
+    print(json.dumps(result), flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--config', type=Path, default=JEPA_DIR / 'configs/ijepa_linear_probe.yaml')
-    parser.add_argument('--experiment', default='original_40',
-                        choices=['original_40', 'transformed_40', 'transformed_20', 'sgd_grid'])
+    parser.add_argument('--grid-search', action='store_true', help='Run the previous four-head SGD sweep')
+    parser.add_argument('--variant', choices=['original', 'transformed'], default='original')
+    parser.add_argument('--epochs', type=int, help='Override the configured training duration')
     parser.add_argument('--dataset-root', type=Path, help='Parent of the two original dataset folders')
     parser.add_argument('--manifest', type=Path)
     parser.add_argument('--checkpoint', type=Path)
     parser.add_argument('--feature-cache', type=Path, help='Verified NPZ cache; created if absent')
     parser.add_argument('--output-dir', type=Path)
     args = parser.parse_args()
-    settings = yaml.safe_load(args.config.read_text())
-    if args.experiment != 'sgd_grid':
-        config = {**settings['defaults'], **settings['experiments'][args.experiment]}
-        fixed_probe(config, args)
+    config = yaml.safe_load(args.config.read_text())
+    grid = config.pop('grid_search')
+    if args.grid_search and (args.variant != 'original' or args.epochs is not None):
+        parser.error('--grid-search uses original images and the configured epoch list')
+    if args.epochs is not None:
+        config['epochs'] = args.epochs
+    if config['epochs'] < 1:
+        parser.error('epochs must be positive')
+    config.update(mode='fixed_last4_bn', variant=args.variant,
+                  feature_cache=f'JEPA/cache/{args.variant}_last4_float32.npz',
+                  output_dir=f"JEPA/runs/{args.variant}_{config['epochs']}")
+    if args.variant == 'transformed':
+        config['manifest'] = 'JEPA/data/preprocessed/supervised_5fold.csv'
+    if args.grid_search:
+        run_grid(config, args, grid)
     else:
-        if any([args.dataset_root, args.manifest, args.checkpoint, args.feature_cache, args.output_dir]):
-            parser.error('Path overrides apply only to fixed probes; edit the sgd_grid section instead')
-        legacy_main(settings['sgd_grid'])
+        fixed_probe(config, args)
 
 
 if __name__ == '__main__':

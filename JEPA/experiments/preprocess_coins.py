@@ -13,6 +13,12 @@ from scipy.ndimage import binary_fill_holes, gaussian_filter, label, map_coordin
 
 ROOT = Path(__file__).resolve().parents[2]
 VERSION = "aligned-gray-union-v1"
+# Fixed references define this preprocessing method, rather than training settings.
+REFERENCE_COINS = (
+    ("Manufacturing_defects__good__CAM2-20260327 172711365_resized.tif", -45),
+    ("Manufacturing_defects__good__CAM3-20260327 172649981_resized.tif", 90),
+)
+EXPECTED_MEANS_SHA256 = "89ce8ca1267dbe864b358de896054089172277701c7b3e6cfd01176b89136332"
 
 
 def read_csv(path):
@@ -88,17 +94,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset-root", type=Path, default=ROOT)
     parser.add_argument("--config", type=Path, default=ROOT / "JEPA/configs/ijepa_linear_probe.yaml")
-    parser.add_argument("--output-dir", type=Path)
+    parser.add_argument("--output-dir", type=Path, default=ROOT / "JEPA/data/preprocessed")
     parser.add_argument("--workers", type=int, default=4)
     args = parser.parse_args()
-    config = yaml.safe_load(args.config.read_text())["preprocessing"]
-    if config["version"] != VERSION:
-        raise ValueError("Unsupported preprocessing version")
-    output = (args.output_dir or ROOT / config["output_dir"]).resolve()
+    config = yaml.safe_load(args.config.read_text())
+    output = args.output_dir.resolve()
     output.mkdir(parents=True, exist_ok=True)
     # Reconstruct private split records locally. The existing public development
     # manifest fixes membership; final test is the remaining original test pool.
-    supervised = read_csv(ROOT / config["supervised_manifest"])
+    supervised = read_csv(ROOT / config["manifest"])
     development_ids = {image_id(r["path"]) for r in supervised}
     manifests = {"ssl_train": [], "supervised_5fold": supervised, "final_test": []}
     test_ids = set()
@@ -125,13 +129,14 @@ def main():
         raise ValueError("Splits contain overlapping or duplicate images")
     ssl_ids = {r["path"] for r in manifests["ssl_train"]}
     templates = []
-    for ref in config["references"]:
-        if ref["image_id"] not in ssl_ids:
+    for filename, angle in REFERENCE_COINS:
+        identity = f"dataset_public_manufacturing_defects/train/good/{filename}"
+        if identity not in ssl_ids:
             raise ValueError("Orientation references must come from the SSL split")
-        with Image.open(args.dataset_root / ref["image_id"]) as image:
+        with Image.open(args.dataset_root / identity) as image:
             # The historical orientation templates were rotated in RGB first.
             template = image.convert("RGB").rotate(
-                ref["rotation_ccw_degrees"], resample=Image.Resampling.BICUBIC)
+                angle, resample=Image.Resampling.BICUBIC)
             templates.append(descriptor(template)[0])
 
     def aligned_ssl(row):
@@ -157,13 +162,13 @@ def main():
         writer = csv.DictWriter(stream, lineterminator="\n", fieldnames=list(next(iter(alignment.values()))))
         writer.writeheader()
         writer.writerows(alignment.values())
-    if counts.tolist() != config["expected_ssl_face_counts"]:
+    if counts.tolist() != [2176, 2067]:
         raise ValueError("Unexpected SSL face counts")
     means = (sums / counts[:, None, None]).astype(np.float32)
     mean_path = output / "grayscale_first_face_means.npy"
     np.save(mean_path, means)
     mean_hash = hashlib.sha256(mean_path.read_bytes()).hexdigest()
-    if mean_hash != config["means_sha256"]:
+    if mean_hash != EXPECTED_MEANS_SHA256:
         raise ValueError("Recomputed averages differ from the recorded experiment")
     print(f"Reproduced SSL means: {counts.tolist()}", flush=True)
 

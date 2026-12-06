@@ -52,15 +52,15 @@ Run from the repository root with Python 3.12. Put the checkpoint at `pretrained
 git submodule update --init JEPA/vendor/ijepa
 python -m pip install -r JEPA/requirements-ijepa.txt
 python JEPA/experiments/preprocess_coins.py --dataset-root /path/to/Dataset
-python JEPA/experiments/run_linear_probe.py --experiment original_40 --dataset-root /path/to/Dataset
-python JEPA/experiments/run_linear_probe.py --experiment transformed_40
+python JEPA/experiments/run_linear_probe.py --variant original --dataset-root /path/to/Dataset
+python JEPA/experiments/run_linear_probe.py --variant transformed
 python JEPA/experiments/evaluate_voting.py
 ```
 
 The last command rewrites **`JEPA/results/ijepa_sgd/confusion_matrices.png`** with exactly the three matrices above. Prediction records and metadata are generated locally under ignored `JEPA/runs/`; they are not separate published results. To redraw from existing local predictions, rerun only the last command. `--original`, `--transformed`, `--output-dir` and `--figure` override its paths.
 
-All three scripts use the single configuration file [`configs/ijepa_linear_probe.yaml`](configs/ijepa_linear_probe.yaml). It contains shared probe defaults, named experiments, preprocessing, voting and the optional SGD grid. `--config` selects an alternate copy of this file. Paths are relative to the repository root. Fixed probes accept `--manifest`, `--checkpoint`, `--feature-cache` and `--output-dir` overrides. Feature caches validate ordered IDs, labels, folds, input variant and preprocessing version. Delete a cache after changing source image bytes or checkpoint weights. Datasets, checkpoints, transformed images, feature caches and intermediate run records are excluded from Git.
+[`configs/ijepa_linear_probe.yaml`](configs/ijepa_linear_probe.yaml) supports both experiments: shared paths and optimizer settings are specified once, the current run uses scalar `learning_rate`/`epochs`, and `grid_search` supplies the earlier sweep ranges. Choose original or transformed images with `--variant`; cache and output paths are derived automatically. The preprocessing method's fixed orientation references and checksum live with its implementation. `--config` selects an alternate training configuration. Paths are relative to the repository root. Fixed probes accept `--manifest`, `--checkpoint`, `--feature-cache` and `--output-dir` overrides. Feature caches validate ordered IDs, labels, folds, input variant and preprocessing version. Delete a cache after changing source image bytes or checkpoint weights. Datasets, checkpoints, transformed images, feature caches and intermediate run records are excluded from Git.
 
-Use `run_linear_probe.py --experiment transformed_20` for the earlier 20-epoch run, which is not included in the figure. Use `run_linear_probe.py --experiment sgd_grid` for the earlier SGD grid over layer 32/last four features, with/without BatchNorm, learning rates 0.001/0.01/0.1 and 5/10/20 epochs. Its figure goes to ignored `JEPA/runs/sgd_grid/`, so it cannot overwrite the published three-panel result.
+Use `run_linear_probe.py --variant transformed --epochs 20` to reproduce the earlier 20-epoch run, which is not included in the figure. Use `run_linear_probe.py --grid-search` to repeat the previous SGD sweep: layer 32 or last four blocks, each with or without BatchNorm, across the configured learning-rate and epoch lists. Its output stays in local `JEPA/runs/sgd_grid/`, separate from the published three-panel figure. Both modes accept the same path overrides and use the shared frozen feature cache.
 
 The published results were checked by reproducing all 6,003 transformed images pixel-for-pixel, all three requested probe runs' logits and predictions exactly, and every 40-epoch voting probability. Fresh encoder samples also matched the cached features exactly.

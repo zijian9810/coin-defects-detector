@@ -1,69 +1,18 @@
-# Single configuration for preprocessing, probe experiments and voting.
-# All paths are relative to the repository root.
-defaults:
-  mode: fixed_last4_bn
-  checkpoint: pretrained/IN1K-vit.h.14-300e.pth.tar
-  device: cpu
-  encoder_batch_size: 4
-  encoder_threads: 6
-  seed: 42
-  learning_rate: 0.01
-  epochs: 40
-  batch_size: 32
-  momentum: 0.0
-  l2_strength: 0.0014204545454545455
-experiments:
-  original_40:
-    variant: original
-    manifest: processed_data/supervised_5fold.csv
-    feature_cache: JEPA/cache/original_last4_float32.npz
-    output_dir: JEPA/runs/original_40
-  transformed_40:
-    variant: transformed
-    manifest: JEPA/data/preprocessed/supervised_5fold.csv
-    feature_cache: JEPA/cache/transformed_last4_float32.npz
-    output_dir: JEPA/runs/transformed_40
-  transformed_20:
-    variant: transformed
-    manifest: JEPA/data/preprocessed/supervised_5fold.csv
-    feature_cache: JEPA/cache/transformed_last4_float32.npz
-    output_dir: JEPA/runs/transformed_20
-    epochs: 20
-preprocessing:
-  version: aligned-gray-union-v1
-  references:
-  - image_id: dataset_public_manufacturing_defects/train/good/Manufacturing_defects__good__CAM2-20260327 172711365_resized.tif
-    rotation_ccw_degrees: -45
-  - image_id: dataset_public_manufacturing_defects/train/good/Manufacturing_defects__good__CAM3-20260327 172649981_resized.tif
-    rotation_ccw_degrees: 90
-  supervised_manifest: processed_data/supervised_5fold.csv
-  expected_ssl_face_counts:
-  - 2176
-  - 2067
-  means_sha256: 89ce8ca1267dbe864b358de896054089172277701c7b3e6cfd01176b89136332
-  output_dir: JEPA/data/preprocessed
-voting:
-  original: JEPA/runs/original_40
-  transformed: JEPA/runs/transformed_40
-  output_dir: JEPA/runs/voting_40
-  figure: JEPA/results/ijepa_sgd/confusion_matrices.png
-sgd_grid:
-  manifest: processed_data/supervised_5fold.csv
-  checkpoint: pretrained/IN1K-vit.h.14-300e.pth.tar
-  output: JEPA/runs/sgd_grid/confusion_matrices.png
-  device: auto
-  encoder_batch_size: 4
-  seed: 42
-  optimizer:
-    SGD:
-      learning_rates:
-      - 0.001
-      - 0.01
-      - 0.1
-      epochs:
-      - 5
-      - 10
-      - 20
-      batch_size: 32
-      momentum: 0.0
-      l2_strength: 0.0014204545454545455
+# Shared settings. Paths are relative to the repository root.
+checkpoint: pretrained/IN1K-vit.h.14-300e.pth.tar
+manifest: processed_data/supervised_5fold.csv
+device: cpu
+encoder_batch_size: 4
+seed: 42
+batch_size: 32
+momentum: 0.0
+l2_strength: 0.0014204545454545455  # 1 / 704
+
+# Current experiment: original, transformed and voting.
+learning_rate: 0.01
+epochs: 40
+
+# Previous experiment: SGD sweep over four probe configurations.
+grid_search:
+  learning_rates: [0.001, 0.01, 0.1]
+  epochs: [5, 10, 20]

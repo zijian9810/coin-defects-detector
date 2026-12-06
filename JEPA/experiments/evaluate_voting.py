@@ -6,7 +6,6 @@ import json
 from pathlib import Path
 
 import numpy as np
-import yaml
 from scipy.special import expit
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -135,17 +134,14 @@ def evaluate(original_dir, transformed_dir, output, figure_path=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--config', type=Path, default=ROOT / 'JEPA/configs/ijepa_linear_probe.yaml')
-    parser.add_argument('--original', type=Path)
-    parser.add_argument('--transformed', type=Path)
-    parser.add_argument('--output-dir', type=Path)
-    parser.add_argument('--figure', type=Path)
+    base = ROOT / 'JEPA/runs'
+    parser.add_argument('--original', type=Path, default=base / 'original_40')
+    parser.add_argument('--transformed', type=Path, default=base / 'transformed_40')
+    parser.add_argument('--output-dir', type=Path, default=base / 'voting_40')
+    parser.add_argument('--figure', type=Path,
+                        default=ROOT / 'JEPA/results/ijepa_sgd/confusion_matrices.png')
     args = parser.parse_args()
-    config = yaml.safe_load(args.config.read_text())['voting']
-    evaluate(args.original or ROOT / config['original'],
-             args.transformed or ROOT / config['transformed'],
-             args.output_dir or ROOT / config['output_dir'],
-             args.figure or ROOT / config['figure'])
+    evaluate(args.original, args.transformed, args.output_dir, args.figure)
 
 
 if __name__ == '__main__':
