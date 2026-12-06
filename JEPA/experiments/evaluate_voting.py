@@ -56,7 +56,36 @@ def load_expert(directory, variant):
     return rows, indexed, metadata
 
 
-def evaluate(original_dir, transformed_dir, output):
+def save_confusion_matrices(matrices, output):
+    """Write exactly the original, transformed and voting 40-epoch panels."""
+    from matplotlib.figure import Figure
+
+    figure = Figure(figsize=(12, 4.7), layout='constrained', facecolor='white')
+    axes = figure.subplots(1, 3)
+    titles = ['Original images · 40 epochs', 'Transformed images · 40 epochs',
+              'Simple voting · 40-epoch models']
+    maximum = max(np.max(matrix) for matrix in matrices)
+    for ax, counts, title in zip(axes, matrices, titles):
+        ax.imshow(counts, cmap='Blues', vmin=0, vmax=maximum)
+        ax.set_title(title, fontsize=13, pad=14)
+        ax.set_xticks([0, 1], labels=['Good', 'Defective'])
+        ax.set_yticks([0, 1], labels=['Good', 'Defective'])
+        ax.set_xlabel('Predicted class')
+        ax.set_ylabel('Actual class')
+        ax.tick_params(length=0)
+        for row in range(2):
+            for column in range(2):
+                count = counts[row, column]
+                ax.text(column, row, str(count), ha='center', va='center', fontsize=23,
+                        color='white' if count > maximum / 2 else '#172B4D')
+    figure.suptitle('Frozen I-JEPA · Last four blocks + BatchNorm + linear · LR 0.01\n'
+                    'Five-fold development predictions: 880 coins', fontsize=14)
+    output = Path(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(output, dpi=180)
+
+
+def evaluate(original_dir, transformed_dir, output, figure_path=None):
     rows, originals, original_meta = load_expert(original_dir, 'original')
     _, transformed, transformed_meta = load_expert(transformed_dir, 'transformed')
     if originals.keys() != transformed.keys():
@@ -76,6 +105,12 @@ def evaluate(original_dir, transformed_dir, output):
     predicted = (average > .5).astype(int)
     result = summarize(rows, actual, folds, predicted)
     result.update(epochs=40, method='mean of two uncalibrated sigmoid probabilities; defective if > 0.5')
+    if figure_path is not None:
+        original_predictions = np.array([int(r['predicted']) for r in rows])
+        transformed_predictions = np.array([int(r['predicted']) for r in paired])
+        matrices = [np.bincount(2 * actual + predictions, minlength=4).reshape(2, 2)
+                    for predictions in [original_predictions, transformed_predictions, predicted]]
+        save_confusion_matrices(matrices, figure_path)
     output.mkdir(parents=True, exist_ok=True)
     (output / 'results.json').write_text(json.dumps(result, indent=2) + '\n')
     with (output / 'predictions.csv').open('w', newline='') as stream:
@@ -99,12 +134,14 @@ def evaluate(original_dir, transformed_dir, output):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    base = ROOT / 'JEPA/results/coin_comparison'
+    base = ROOT / 'JEPA/runs'
     parser.add_argument('--original', type=Path, default=base / 'original_40')
     parser.add_argument('--transformed', type=Path, default=base / 'transformed_40')
     parser.add_argument('--output-dir', type=Path, default=base / 'voting_40')
+    parser.add_argument('--figure', type=Path,
+                        default=ROOT / 'JEPA/results/ijepa_sgd/confusion_matrices.png')
     args = parser.parse_args()
-    evaluate(args.original, args.transformed, args.output_dir)
+    evaluate(args.original, args.transformed, args.output_dir, args.figure)
 
 
 if __name__ == '__main__':

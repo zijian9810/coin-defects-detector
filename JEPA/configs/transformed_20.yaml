@@ -4,7 +4,7 @@ variant: transformed
 manifest: JEPA/data/preprocessed/supervised_5fold.csv
 checkpoint: pretrained/IN1K-vit.h.14-300e.pth.tar
 feature_cache: JEPA/cache/transformed_last4_float32.npz
-output_dir: JEPA/results/coin_comparison/transformed_20
+output_dir: JEPA/runs/transformed_20
 device: cpu
 encoder_batch_size: 4
 encoder_threads: 6

@@ -1,7 +1,7 @@
 # Relative paths start at the repository root.
 manifest: processed_data/supervised_5fold.csv
 checkpoint: pretrained/IN1K-vit.h.14-300e.pth.tar
-output: JEPA/results/ijepa_sgd/confusion_matrices.png
+output: JEPA/runs/sgd_grid/confusion_matrices.png
 device: auto
 encoder_batch_size: 4
 seed: 42

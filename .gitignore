@@ -225,3 +225,4 @@ __marimo__/
 /dataset_public_circulation_quality/
 /processed_data/ssl_train.csv
 /processed_data/final_test.csv
+/JEPA/runs/
