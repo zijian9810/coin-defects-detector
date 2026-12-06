@@ -216,3 +216,12 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Generated coin inputs and frozen feature caches
+/JEPA/data/
+/JEPA/cache/
+/pretrained/
+/dataset_public_manufacturing_defects/
+/dataset_public_circulation_quality/
+/processed_data/ssl_train.csv
+/processed_data/final_test.csv

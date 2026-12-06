@@ -2,9 +2,71 @@
 
 This experiment classifies coin photographs as **good** (`0`) or **defective** (`1`) using a pretrained I-JEPA image encoder. It compares two choices of encoder features and two PyTorch classifier heads on the same five folds (four configurations in total).
 
+## Original versus transformed images, with 40-epoch voting
+
+These runs use the **original pretrained, frozen ViT-H/14 target encoder**. “Last four” means concatenating patch-mean features from blocks 29–32 (5,120 coordinates); none of those blocks are unfrozen. The head is BatchNorm + linear, trained from scratch for the specified number of epochs at learning rate **0.01**. BatchNorm statistics are measured once using only each fold's 704 training coins; its affine parameters remain trainable. SGD uses batch size 32, momentum 0, L2 coefficient 1/704 and seed 42.
+
+Every row below pools held-out predictions for the same 880 development coins: 531 good and 349 defective. Matrix rows are actual classes and columns predicted classes, ordered **good, defective**.
+
+| Input / method | Epochs per head | True good | False alarms | Missed defects | Detected defects |
+|---|---:|---:|---:|---:|---:|
+| Transformed | 20 | 494 | 37 | 58 | 291 |
+| Transformed | 40 | 512 | 19 | 49 | 300 |
+| Original | 40 | 511 | 20 | 50 | 299 |
+| Simple probability averaging | 40 + 40 | **521** | **10** | **39** | **310** |
+
+The voting confusion matrix is `[[521, 10], [39, 310]]`: false positive rate **1.8832%** and defect recall **88.8252%**. This combines the two **40-epoch** experts. There is no additional voting-model training:
+
+```text
+p = (sigmoid(original_logit) + sigmoid(transformed_logit)) / 2
+predicted = defective if p > 0.5, otherwise good
+```
+
+Each coin's experts were trained on the same other four folds. The evaluator joins by image ID and checks labels, categories, folds, settings, epochs and prediction checksums before averaging. It uses no category weights, calibration or threshold fitting. Individual predictions, metadata, per-fold matrices and defect-category error counts are in [results/coin_comparison](results/coin_comparison). The raw logs are sufficient to reproduce voting without the dataset or encoder checkpoint.
+
+### Exact image transformation
+
+1. Use the 4,243 good **SSL-only** images to construct two reference means (2,176 building side; 2,067 number side). Convert each image to grayscale **before** its bicubic rotation/translation and average in float64, then save float32 means. Face assignments, rotation angles and centers are recomputed locally by correlation against two orientation templates from the SSL split. The generated alignment records are written only to the local preprocessing output directory.
+2. For each development/test coin, choose its face and rotation by polar-image correlation against those templates. Center the coin at `(255.5, 255.5)` in a 512×512 image, with black padding. No brightness normalization or geometric scaling is applied here.
+3. For signed difference `d = aligned_grayscale_coin − corresponding_mean`, retain both previous display rules:
+
+```text
+A = 255                              if abs(d) < 40
+A = 255 * (1 - clip(abs(d)^2/1000, 0, 1)) otherwise
+B = 0 if d > 25 else 255
+output = round(min(A, B))
+```
+
+Taking the minimum display intensity makes the result black wherever either rule is black. The nonlinear scale is preserved exactly. With this particular denominator, values at or above 40 already saturate to black, so the resulting image is binary: black for `d <= -40` or `d > 25`, white otherwise. Equality at **+25 is white**; equality at **−40 is black**.
+
+For encoder input, replicate the transformed grayscale image into three RGB channels, bilinearly resize to 224×224, and normalize each channel with mean/std 0.5. Original-image runs use the untouched full RGB photographs through the same resize/normalization. Comparison runs extract float32 features on every device and fit float64 CPU heads. The older grid-search entry point below retains its historical precision behavior.
+
+### Reproduce this comparison
+
+Run from the repository root with the two dataset folders there, or supply their parent directory through `--dataset-root`. The existing `processed_data/supervised_5fold.csv` fixes development membership. Preprocessing discovers SSL images in the original `train/good` folders and assigns the remaining original test images to final test, preserving the earlier three splits. SSL and final-test manifests are generated locally. Preprocessing checks the rebuilt reference-mean checksum and writes generated images locally; it does not modify source photographs.
+
+```bash
+git submodule update --init JEPA/vendor/ijepa
+python -m pip install -r JEPA/requirements-ijepa.txt
+# Place IN1K-vit.h.14-300e.pth.tar in pretrained/ (download link below).
+python JEPA/experiments/preprocess_coins.py --dataset-root /path/to/Dataset
+python JEPA/experiments/run_linear_probe.py --config JEPA/configs/transformed_20.yaml
+python JEPA/experiments/run_linear_probe.py --config JEPA/configs/transformed_40.yaml
+python JEPA/experiments/run_linear_probe.py --config JEPA/configs/original_40.yaml --dataset-root /path/to/Dataset
+python JEPA/experiments/evaluate_voting.py
+```
+
+The fixed-run YAML paths are relative to the repository root. `--manifest`, `--checkpoint`, `--feature-cache` and `--output-dir` override those paths. The first run extracts encoder features; subsequent runs reuse an NPZ cache after verifying ordered coin IDs, labels, folds, input variant and preprocessing version. Delete the relevant cache after changing source image bytes or checkpoint weights. Datasets, generated images, pretrained weights and feature caches are excluded from Git. Cached float32 features can vary slightly across devices or library versions; recorded results used CPU extraction and PyTorch 2.15.0.
+
+To reproduce **only the published voting result**, install NumPy and SciPy and run `python JEPA/experiments/evaluate_voting.py`. It defaults to the committed original/transformed 40-epoch prediction files. Use `--output-dir /tmp/coin-voting` to write the check separately.
+
+The final 880-image test split has **not** been used for training or evaluation. It is transformed using the fixed SSL references but contributes nothing to them. These are development results: preprocessing thresholds and experiment settings were selected after examining development examples/results, so an untouched-test evaluation is still needed to estimate generalization.
+
+Publication checks and software versions are recorded in [verification.json](results/coin_comparison/verification.json).
+
 ## SGD tuning results
 
-The best setting used the last four encoder layers, BatchNorm followed by a linear classifier, a learning rate of **0.01**, and **20 epochs**. It classified **806 of 880 coins correctly (91.6%)** across the five development folds. It missed 53 defective coins and flagged 21 good coins as defective. These folds were used to choose the settings.
+In the earlier original-image grid search, the best setting used the last four encoder layers, BatchNorm followed by a linear classifier, a learning rate of **0.01**, and **20 epochs**. It classified **806 of 880 coins correctly (91.6%)** across the five development folds. It missed 53 defective coins and flagged 21 good coins as defective. These folds were used to choose the settings.
 
 Each table entry counts correct held-out predictions out of 880. Bold marks the highest count for each classifier. Training and validating all nine settings took about 15 seconds on CPU once the frozen image features were available.
 
@@ -24,7 +86,7 @@ Each table entry counts correct held-out predictions out of 880. Bold marks the 
 
 ## Data split
 
-`prepare_data.py` has already pooled the production and circulation datasets and created three CSV files. It reserves the original good training images for self-supervised learning. It splits the original test images evenly between supervised development and final testing, preserving the proportions of the good and defect categories as closely as possible.
+`prepare_data.py` creates three CSV files locally by pooling the production and circulation datasets. Only the supervised development manifest is included in this repository. It reserves the original good training images for self-supervised learning. It splits the original test images evenly between supervised development and final testing, preserving the proportions of the good and defect categories as closely as possible.
 
 | File | Images | Role |
 |---|---:|---|
@@ -98,12 +160,19 @@ Each fit starts with zero weights and bias in the linear layer. The BatchNorm sc
 JEPA/
 ├── README.md                          # Method, results, and reproduction instructions
 ├── configs/
-│   └── ijepa_linear_probe.yaml        # Checkpoint, input CSV, device, batch size, and probe settings
+│   ├── ijepa_linear_probe.yaml        # Original tuning grid
+│   ├── original_40.yaml               # Fixed original-image probe
+│   ├── transformed_20.yaml            # Fixed transformed-image probe
+│   ├── transformed_40.yaml            # Fixed transformed-image probe
+│   └── preprocessing.json             # SSL reference sources and checksum
 ├── experiments/
 │   ├── ijepa_features.py              # Loads the frozen target weights and pools patch features
-│   └── run_linear_probe.py            # Reads the folds, fits all four probes, and draws the matrices
+│   ├── run_linear_probe.py            # Legacy tuning grid and fixed comparison runs
+│   ├── preprocess_coins.py            # Grayscale SSL means and difference images
+│   └── evaluate_voting.py             # Pair and average the two 40-epoch experts
 ├── requirements-ijepa.txt             # Python packages used by the experiment
 ├── results/
+│   ├── coin_comparison/               # Prediction CSVs, metadata and results for all four runs
 │   └── ijepa_sgd/
 │       └── confusion_matrices.png     # Five-fold SGD tuning result
 └── vendor/

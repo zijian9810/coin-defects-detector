@@ -11,3 +11,5 @@ This repository compares methods for classifying manufacturing and circulation c
 ## Shared data
 
 The [fold assignments](processed_data/supervised_5fold.csv) identify each image, its label, and its validation fold. To use the CSV, place the `dataset_public_manufacturing_defects/` and `dataset_public_circulation_quality/` image folders at the repository root. The [split script](prepare_data.py) documents how the datasets were partitioned. The final test set is reserved for evaluation after method selection.
+
+The [JEPA comparison](JEPA/README.md#original-versus-transformed-images-with-40-epoch-voting) includes transformed-image probes at 20/40 epochs, an original-image probe at 40 epochs, and simple voting between the two 40-epoch probes.

@@ -1,5 +1,9 @@
 """Train and validate four coin classifiers using frozen I-JEPA features."""
+import argparse
 import csv
+import hashlib
+import json
+import numpy as np
 from pathlib import Path
 
 import torch
@@ -7,7 +11,6 @@ import yaml
 from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 
-from ijepa_features import extract_features
 
 
 JEPA_DIR = Path(__file__).resolve().parents[1]
@@ -121,8 +124,8 @@ def save_confusion_matrices(matrices, settings, output_path):
     figure.savefig(output_path, dpi=180)
 
 
-def main():
-    config_path = JEPA_DIR / "configs/ijepa_linear_probe.yaml"
+def legacy_main(config_path):
+    from ijepa_features import extract_features
     config = yaml.safe_load(config_path.read_text())
     paths, labels, folds = read_split(ROOT / config["manifest"])
 
@@ -149,6 +152,125 @@ def main():
 
     save_confusion_matrices(best_matrices, best_settings, ROOT / config["output"])
 
+def load_manifest(manifest, variant, dataset_root=None):
+    from preprocess_coins import image_id, read_csv, VERSION
+    rows = read_csv(manifest)
+    ids = [r.get('image_id') or image_id(r['path']) for r in rows]
+    labels = np.array([int(r['label']) for r in rows])
+    folds = np.array([int(r['fold']) for r in rows])
+    if len(ids) != len(set(ids)) or not np.isin(labels, [0, 1]).all():
+        raise ValueError('Duplicate image IDs or invalid labels')
+    if set(folds) != set(range(5)):
+        raise ValueError('Expected five development folds numbered 0–4')
+    if variant == 'transformed' and any(r.get('preprocessing_version') != VERSION for r in rows):
+        raise ValueError('Transformed manifest has missing or incompatible preprocessing provenance')
+    paths = [dataset_root / identity if variant == 'original' and dataset_root else
+             (manifest.parent / row['path']).resolve() for identity, row in zip(ids, rows)]
+    return rows, ids, labels, folds, paths
 
-if __name__ == "__main__":
+
+def cache_metadata(ids, labels, folds, variant):
+    from preprocess_coins import VERSION
+    return {'image_ids': ids, 'labels': labels.tolist(), 'folds': folds.tolist(),
+            'variant': variant, 'preprocessing_version': VERSION if variant == 'transformed' else 'original',
+            'encoder': 'IN1K-vit.h.14-300e/target_encoder', 'encoder_dtype': 'float32',
+            'pooling': 'patch_mean_blocks_29_32_final_norm',
+            'input': 'RGB_bilinear_224_mean_std_0.5'}
+
+
+def extract_fixed_features(paths, checkpoint, batch_size, device):
+    """Same extraction as the recorded comparison: float32 on every device."""
+    from ijepa_features import _load_target, _pool_last_four, _resolve_device
+    from PIL import Image, ImageOps
+    from torchvision.transforms import Compose, Resize, InterpolationMode, ToTensor, Normalize
+    device = _resolve_device(device)
+    model = _load_target(checkpoint).to(device=device, dtype=torch.float32).eval().requires_grad_(False)
+    transform = Compose([Resize((224, 224), interpolation=InterpolationMode.BILINEAR),
+                         ToTensor(), Normalize([.5] * 3, [.5] * 3)])
+    features = []
+    with torch.inference_mode():
+        for start in range(0, len(paths), batch_size):
+            images = []
+            for path in paths[start:start + batch_size]:
+                with Image.open(path) as image:
+                    images.append(transform(ImageOps.exif_transpose(image).convert('RGB')))
+            pixels = torch.stack(images).to(device=device, dtype=torch.float32)
+            features.append(_pool_last_four(model, pixels).cpu().numpy())
+            print(f'Extracted {min(start + batch_size, len(paths))}/{len(paths)}', flush=True)
+    return np.concatenate(features)
+
+
+def fixed_probe(config, args):
+    manifest = args.manifest or ROOT / config['manifest']
+    rows, ids, labels, folds, paths = load_manifest(manifest, config['variant'], args.dataset_root)
+    expected = cache_metadata(ids, labels, folds, config['variant'])
+    cache = args.feature_cache or ROOT / config['feature_cache']
+    if cache.exists():
+        with np.load(cache, allow_pickle=False) as saved:
+            if json.loads(str(saved['metadata'])) != expected:
+                raise ValueError('Feature cache does not match image order, split, or preprocessing')
+            features = saved['features']
+    else:
+        torch.set_num_threads(config.get('encoder_threads', 6))
+        features = extract_fixed_features(paths, args.checkpoint or ROOT / config['checkpoint'],
+                                          config['encoder_batch_size'], config['device'])
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        np.savez(cache, features=features, metadata=json.dumps(expected))
+    if features.shape != (len(rows), 4, 1280) or features.dtype != np.float32 or not np.isfinite(features).all():
+        raise ValueError('Expected finite float32 features with shape [N, 4, 1280]')
+    torch.set_num_threads(1)
+    torch.manual_seed(config['seed'])
+    x = torch.from_numpy(features.reshape(len(rows), -1)).double()
+    y, fold_ids = torch.from_numpy(labels), torch.from_numpy(folds)
+    logits = np.empty(len(rows), dtype=np.float64)
+    output = args.output_dir or ROOT / config['output_dir']
+    output.mkdir(parents=True, exist_ok=True)
+    for fold in range(5):
+        train, validation = fold_ids != fold, fold_ids == fold
+        head = fit_model(x[train], y[train], learning_rate=config['learning_rate'],
+                         epochs=config['epochs'], batch_size=config['batch_size'],
+                         momentum=config['momentum'], l2_strength=config['l2_strength'],
+                         seed=config['seed'], batch_norm=True)
+        with torch.no_grad():
+            logits[validation.numpy()] = head(x[validation]).squeeze(1).numpy()
+    predictions = (logits > 0).astype(int)
+    with (output / 'predictions.csv').open('w', newline='') as stream:
+        writer = csv.DictWriter(stream, lineterminator="\n", fieldnames=['image_id', 'category', 'fold', 'actual', 'predicted', 'logit'])
+        writer.writeheader()
+        for i, row in enumerate(rows):
+            writer.writerow(dict(image_id=ids[i], category=row['category'], fold=int(folds[i]),
+                                 actual=int(labels[i]), predicted=int(predictions[i]), logit=float(logits[i])))
+    from evaluate_voting import summarize
+    result = summarize(rows, labels, folds, predictions)
+    result.update(epochs=config['epochs'], variant=config['variant'])
+    (output / 'results.json').write_text(json.dumps(result, indent=2) + '\n')
+    metadata = dict(config, prediction_kind='out_of_fold', encoder_frozen=True,
+                    head='BatchNorm_fixed_fold_training_statistics_then_linear',
+                    encoder_dtype='float32', probe_dtype='float64', pytorch=torch.__version__,
+                    feature_sha256=hashlib.sha256(features.tobytes()).hexdigest(),
+                    prediction_sha256=hashlib.sha256((output / 'predictions.csv').read_bytes()).hexdigest(),
+                    final_test_evaluated=False)
+    (output / 'metadata.json').write_text(json.dumps(metadata, indent=2) + '\n')
+    print(json.dumps(result), flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--config', type=Path, default=JEPA_DIR / 'configs/ijepa_linear_probe.yaml')
+    parser.add_argument('--dataset-root', type=Path, help='Parent of the two original dataset folders')
+    parser.add_argument('--manifest', type=Path)
+    parser.add_argument('--checkpoint', type=Path)
+    parser.add_argument('--feature-cache', type=Path, help='Verified NPZ cache; created if absent')
+    parser.add_argument('--output-dir', type=Path)
+    args = parser.parse_args()
+    config = yaml.safe_load(args.config.read_text())
+    if config.get('mode') == 'fixed_last4_bn':
+        fixed_probe(config, args)
+    else:
+        if any([args.dataset_root, args.manifest, args.checkpoint, args.feature_cache, args.output_dir]):
+            parser.error('Path overrides apply only to fixed_last4_bn configurations; edit the legacy YAML instead')
+        legacy_main(args.config)
+
+
+if __name__ == '__main__':
     main()

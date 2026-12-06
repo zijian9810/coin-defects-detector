@@ -1,0 +1,110 @@
+{
+  "confusion_matrix": [
+    [
+      512,
+      19
+    ],
+    [
+      49,
+      300
+    ]
+  ],
+  "class_order": [
+    "good",
+    "defective"
+  ],
+  "matrix_axes": "rows=actual, columns=predicted",
+  "total": 880,
+  "false_positive_rate": 0.035781544256120526,
+  "recall": 0.8595988538681948,
+  "errors": 68,
+  "per_fold": {
+    "0": [
+      [
+        106,
+        0
+      ],
+      [
+        12,
+        58
+      ]
+    ],
+    "1": [
+      [
+        103,
+        3
+      ],
+      [
+        8,
+        62
+      ]
+    ],
+    "2": [
+      [
+        101,
+        6
+      ],
+      [
+        8,
+        61
+      ]
+    ],
+    "3": [
+      [
+        100,
+        6
+      ],
+      [
+        12,
+        58
+      ]
+    ],
+    "4": [
+      [
+        102,
+        4
+      ],
+      [
+        9,
+        61
+      ]
+    ]
+  },
+  "per_category": {
+    "7_partially_erased": {
+      "total": 17,
+      "misclassified": 1
+    },
+    "Building_partially_erased": {
+      "total": 8,
+      "misclassified": 0
+    },
+    "DAMAGED": {
+      "total": 101,
+      "misclassified": 30
+    },
+    "DIRTY": {
+      "total": 93,
+      "misclassified": 6
+    },
+    "Different_pressures": {
+      "total": 70,
+      "misclassified": 2
+    },
+    "OXIDIZED": {
+      "total": 53,
+      "misclassified": 9
+    },
+    "Star_partially_erased": {
+      "total": 7,
+      "misclassified": 1
+    },
+    "good": {
+      "total": 531,
+      "misclassified": 19
+    }
+  },
+  "final_test_evaluated": false,
+  "epochs": 40,
+  "variant": "transformed"
+}

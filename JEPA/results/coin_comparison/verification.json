@@ -1,0 +1,49 @@
+{
+  "verified_on": "2026-12-05",
+  "means_sha256": "89ce8ca1267dbe864b358de896054089172277701c7b3e6cfd01176b89136332",
+  "ssl_face_counts": [
+    2176,
+    2067
+  ],
+  "transformed_images_pixel_identical_to_previous_experiment": 6003,
+  "retrained_from_verified_features": [
+    "original_40",
+    "transformed_20",
+    "transformed_40"
+  ],
+  "all_880_logits_and_predictions_exactly_match_previous_runs": true,
+  "voting_all_880_probabilities_and_predictions_exactly_match_previous_40_epoch_run": true,
+  "fresh_encoder_extraction_exactly_matches_cache": {
+    "original_images": 4,
+    "transformed_images": 4,
+    "device": "cpu",
+    "dtype": "float32"
+  },
+  "checks_passed": [
+    "reordered_prediction_rows_join_by_id",
+    "reject_duplicate_ids",
+    "reject_missing_ids",
+    "reject_mismatched_fold",
+    "reject_mismatched_label",
+    "reject_mismatched_category",
+    "reject_nonfinite_logit",
+    "reject_changed_prediction_checksum",
+    "reject_60_epoch_expert",
+    "reject_cache_variant_mismatch",
+    "reject_cache_image_order_mismatch",
+    "reject_cache_fold_mismatch",
+    "difference_threshold_boundaries",
+    "legacy_fit_model_and_evaluation_functions_unchanged",
+    "python_syntax",
+    "all_4243_ssl_alignments_recomputed_exactly_without_published_records"
+  ],
+  "software": {
+    "python": "3.12.2",
+    "numpy": "1.26.4",
+    "scipy": "1.13.1",
+    "pytorch": "2.15.0",
+    "pillow": "10.4.0"
+  },
+  "final_test_evaluated": false,
+  "ssl_and_final_test_manifests_published": false
+}

@@ -1,0 +1,19 @@
+{
+  "version": "aligned-gray-union-v1",
+  "references": [
+    {
+      "image_id": "dataset_public_manufacturing_defects/train/good/Manufacturing_defects__good__CAM2-20260327 172711365_resized.tif",
+      "rotation_ccw_degrees": -45
+    },
+    {
+      "image_id": "dataset_public_manufacturing_defects/train/good/Manufacturing_defects__good__CAM3-20260327 172649981_resized.tif",
+      "rotation_ccw_degrees": 90
+    }
+  ],
+  "supervised_manifest": "processed_data/supervised_5fold.csv",
+  "expected_ssl_face_counts": [
+    2176,
+    2067
+  ],
+  "means_sha256": "89ce8ca1267dbe864b358de896054089172277701c7b3e6cfd01176b89136332"
+}
