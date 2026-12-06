@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
+import yaml
 from PIL import Image
 from scipy.ndimage import binary_fill_holes, gaussian_filter, label, map_coordinates
 
@@ -86,14 +87,14 @@ def difference_image(aligned, mean):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset-root", type=Path, default=ROOT)
-    parser.add_argument("--config", type=Path, default=ROOT / "JEPA/configs/preprocessing.json")
-    parser.add_argument("--output-dir", type=Path, default=ROOT / "JEPA/data/preprocessed")
+    parser.add_argument("--config", type=Path, default=ROOT / "JEPA/configs/ijepa_linear_probe.yaml")
+    parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--workers", type=int, default=4)
     args = parser.parse_args()
-    config = json.loads(args.config.read_text())
+    config = yaml.safe_load(args.config.read_text())["preprocessing"]
     if config["version"] != VERSION:
         raise ValueError("Unsupported preprocessing version")
-    output = args.output_dir.resolve()
+    output = (args.output_dir or ROOT / config["output_dir"]).resolve()
     output.mkdir(parents=True, exist_ok=True)
     # Reconstruct private split records locally. The existing public development
     # manifest fixes membership; final test is the remaining original test pool.

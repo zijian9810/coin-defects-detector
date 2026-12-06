@@ -124,9 +124,8 @@ def save_confusion_matrices(matrices, settings, output_path):
     figure.savefig(output_path, dpi=180)
 
 
-def legacy_main(config_path):
+def legacy_main(config):
     from ijepa_features import extract_features
-    config = yaml.safe_load(config_path.read_text())
     paths, labels, folds = read_split(ROOT / config["manifest"])
 
     features = extract_features(paths, ROOT / config["checkpoint"],
@@ -257,19 +256,22 @@ def fixed_probe(config, args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--config', type=Path, default=JEPA_DIR / 'configs/ijepa_linear_probe.yaml')
+    parser.add_argument('--experiment', default='original_40',
+                        choices=['original_40', 'transformed_40', 'transformed_20', 'sgd_grid'])
     parser.add_argument('--dataset-root', type=Path, help='Parent of the two original dataset folders')
     parser.add_argument('--manifest', type=Path)
     parser.add_argument('--checkpoint', type=Path)
     parser.add_argument('--feature-cache', type=Path, help='Verified NPZ cache; created if absent')
     parser.add_argument('--output-dir', type=Path)
     args = parser.parse_args()
-    config = yaml.safe_load(args.config.read_text())
-    if config.get('mode') == 'fixed_last4_bn':
+    settings = yaml.safe_load(args.config.read_text())
+    if args.experiment != 'sgd_grid':
+        config = {**settings['defaults'], **settings['experiments'][args.experiment]}
         fixed_probe(config, args)
     else:
         if any([args.dataset_root, args.manifest, args.checkpoint, args.feature_cache, args.output_dir]):
-            parser.error('Path overrides apply only to fixed_last4_bn configurations; edit the legacy YAML instead')
-        legacy_main(args.config)
+            parser.error('Path overrides apply only to fixed probes; edit the sgd_grid section instead')
+        legacy_main(settings['sgd_grid'])
 
 
 if __name__ == '__main__':
