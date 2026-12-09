@@ -1,0 +1,15 @@
+# DINO linear-probe configuration.
+# preprocess_coins.py reads only `manifest`. run_linear_probe.py reads everything;
+# evaluate_voting.py reads `seed`, `smoke_coins` and `epochs`.
+checkpoint: DINO/pretrained/dino_vitbase16_pretrain.pth
+manifest: processed_data/supervised_5fold.csv
+device: cpu
+encoder_batch_size: 4
+seed: 42
+batch_size: 32
+momentum: 0.0
+l2_strength: 0.0014204545454545455  # 1 / 704
+learning_rate: 0.01
+epochs: 40
+smoke_coins: 1  # --mode smoke draws this many coins per fold and class
+grid_search: {learning_rates: [0.001, 0.01, 0.1], epochs: [5, 10, 20]}
