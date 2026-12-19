@@ -5,7 +5,7 @@ from sklearn.metrics import precision_recall_curve
 
 
 def fit_threshold(actual, scores):
-    """Try each distinct kNN score. The higher cutoff wins an F1 tie."""
+    """Try each distinct score. The higher cutoff wins an F1 tie."""
     actual = np.asarray(actual)
     scores = np.asarray(scores, dtype=float)
     if scores.shape != actual.shape or not np.isfinite(scores).all():
@@ -41,7 +41,7 @@ def cross_fit(actual, scores, folds):
 
 
 def fit_validation_threshold(actual, scores):
-    """Keep PatchCore's first maximum on the ascending precision-recall curve."""
+    """Fit one validation cutoff. The lower cutoff wins an F1 tie."""
     precision, recall, thresholds = precision_recall_curve(actual, scores)
     precision, recall = precision[:-1], recall[:-1]
     f1 = 2 * precision * recall / np.maximum(precision + recall, 1e-12)

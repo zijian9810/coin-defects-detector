@@ -18,13 +18,17 @@ REFERENCE_COINS = (
 
 def original_rgb(image, size=IMAGE_SIZE):
     """Keep the photograph's EXIF orientation and blacken the background."""
-    rgb = ImageOps.exif_transpose(image).convert("RGB")
-    pixels, _ = _masked_rgb(rgb, size)
+    pixels, *_ = prepare_rgb(image, templates=None, size=size)
     return Image.fromarray(pixels)
 
 
 def prepare_rgb(image, templates, size=IMAGE_SIZE):
-    """Return aligned RGB pixels, the coin mask, face name, rotation and confidence."""
+    """Return RGB pixels, mask and alignment details. None keeps the original orientation."""
+    if templates is None:
+        rgb = ImageOps.exif_transpose(image).convert("RGB")
+        pixels, mask = _masked_rgb(rgb, size)
+        return pixels, mask, None, 0.0, None
+
     rgb = image.convert("RGB")
     face, center, angle, score = estimate_alignment(rgb, templates)
     pixels, support = _masked_rgb(rgb, size, center, angle)

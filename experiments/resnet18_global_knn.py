@@ -56,7 +56,7 @@ def parse_args(argv=None):
     parser.add_argument("--dataset-root", type=Path, default=Path("."))
     parser.add_argument("--checkpoint", type=Path, default=Path("pretrained") / CHECKPOINT)
     parser.add_argument("--cache-dir", type=Path, default=DEFAULT_CACHE)
-    parser.add_argument("--output-dir", type=Path, default=Path("results/resnet18_global_knn/local"))
+    parser.add_argument("--output-dir", type=Path, default=DEFAULT_CACHE / "resnet18_global_knn")
     parser.add_argument("--device", choices=["auto", "cpu", "mps", "cuda"], default="auto")
     parser.add_argument("--batch-size", type=int, default=12)
     parser.add_argument("--k", type=int, default=4, help="Same-face good neighbors")
@@ -72,7 +72,8 @@ def main(argv=None):
         raise FileNotFoundError(f"Pass --checkpoint with the location of {CHECKPOINT}")
 
     reference, development = load_dataset(args.dataset_root)
-    prepared = prepare(args.dataset_root, reference, development, args.cache_dir)
+    prepared = prepare(args.dataset_root, reference, development, args.cache_dir,
+                       orientation="aligned", size=224)
     features, info = global_features(
         prepared, args.checkpoint, args.cache_dir, args.device, args.batch_size,
     )

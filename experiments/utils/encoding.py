@@ -4,7 +4,6 @@ import json
 import numpy as np
 import torch
 import torchvision
-from PIL import Image
 from torch.nn import functional as F
 from torch.utils.data import DataLoader
 from torchvision.transforms import Normalize
@@ -25,21 +24,12 @@ def resolve_device(name):
     return torch.device("cpu")
 
 
-def encode_batches(inputs, forward, *, device, batch_size, preprocess=None,
+def encode_batches(inputs, forward, *, device, batch_size,
                    normalization=RGB_NORMALIZATION, memory_format=torch.contiguous_format):
-    """Yield CPU features and image metadata in the same order as the inputs."""
+    """Yield CPU outputs and the number of prepared images in each batch."""
     loader = DataLoader(inputs, batch_size=batch_size, shuffle=False, collate_fn=list)
     normalize = Normalize(*normalization, inplace=True)
     for number, batch in enumerate(loader, start=1):
-        # The kNN inputs are already prepared. The other methods start with file paths.
-        metadata = None
-        if preprocess is not None:
-            samples = []
-            for path in batch:
-                with Image.open(path) as photo:
-                    samples.append(preprocess(photo))
-            batch, metadata = zip(*samples)
-
         # Convert RGB pixels from (batch, height, width, channels) to PyTorch order.
         images = torch.from_numpy(np.stack(batch)).permute(0, 3, 1, 2)
         images = images.contiguous(memory_format=memory_format).float() / 255
@@ -47,7 +37,7 @@ def encode_batches(inputs, forward, *, device, batch_size, preprocess=None,
             features = forward(normalize(images).to(device)).cpu()
         if number % 20 == 0 or number == len(loader):
             print(f"Encoded batch {number}/{len(loader)} on {device}", flush=True)
-        yield features, metadata
+        yield features, len(batch)
 
 
 @torch.inference_mode()

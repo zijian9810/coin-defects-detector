@@ -9,6 +9,7 @@ from PIL import Image, ImageDraw
 
 from coin_data.cache import cached_folder, prepare
 from coin_data.dataset import FAMILIES, MANIFEST, coin_files, development_rows, image_id, read_csv
+from coin_data.preprocess import original_rgb, prepare_rgb
 
 
 class DatasetTests(unittest.TestCase):
@@ -64,8 +65,73 @@ class CacheTests(unittest.TestCase):
         ImageDraw.Draw(photo).ellipse((13, 13, 242, 242), fill=(100, intensity, 130))
         photo.save(self.root / name)
 
-    def prepare(self):
-        return prepare(self.root, self.reference, self.development, self.cache, workers=2)
+    def prepare(self, **kwargs):
+        return prepare(self.root, self.reference, self.development, self.cache, workers=2, **kwargs)
+
+    def mark_reference(self):
+        with Image.open(self.root / "a.png") as photo:
+            marked = photo.copy()
+        ImageDraw.Draw(marked).rectangle((74, 74, 94, 94), fill="black")
+        marked.save(self.root / "a.png")
+        return marked
+
+    def test_original_skips_alignment_and_keeps_dark_defects(self):
+        marked = self.mark_reference()
+        with patch("coin_data.cache.build_templates", side_effect=AssertionError), \
+             patch("coin_data.preprocess.estimate_alignment", side_effect=AssertionError):
+            original = self.prepare(orientation="original")
+
+        np.testing.assert_array_equal(original.images[0], original_rgb(marked))
+        self.assertFalse(original.images[~original.masks].any())
+        self.assertTrue(original.masks[0, 74, 74])
+        self.assertFalse(original.images[0, 74, 74].any())
+        self.assertEqual(original.index[0], dict(image_id="a.png", face=None,
+                                                rotation_ccw_degrees=0.0, alignment_score=None))
+
+    def test_each_orientation_reuses_its_own_cache(self):
+        aligned = self.prepare()
+        with patch("coin_data.cache.load_dataset", return_value=(self.reference, self.development)) as load:
+            original = prepare(self.root, cache_dir=self.cache, orientation="original")
+            load.assert_called_once_with(self.root)
+        self.assertNotEqual(aligned.directory, original.directory)
+        self.assertEqual(aligned.index[0]["face"], "building")
+        self.assertEqual([r["image_id"] for r in original.index], ["a.png", "b.tif"])
+        with patch("coin_data.cache.prepare_rgb", side_effect=AssertionError):
+            self.assertEqual(self.prepare(orientation="aligned").directory, aligned.directory)
+            self.assertEqual(self.prepare(orientation="original").directory, original.directory)
+
+    def test_patchcore_size_matches_direct_preprocessing(self):
+        marked = self.mark_reference()
+        rotation = (0, (128, 128), 90.0, 1.0)
+        with patch("coin_data.preprocess.estimate_alignment", return_value=rotation):
+            default = self.prepare()
+            aligned = self.prepare(orientation="aligned", size=128)
+            pixels, mask, *_ = prepare_rgb(marked, templates=(), size=(128, 128))
+        self.assertEqual(default.images.shape, (2, 224, 224, 3))
+        self.assertNotEqual(default.directory, aligned.directory)
+        np.testing.assert_array_equal(aligned.images[0], pixels)
+        np.testing.assert_array_equal(aligned.masks[0], mask)
+
+        original = self.prepare(orientation="original", size=128)
+        _, mask, *_ = prepare_rgb(marked, templates=None, size=(128, 128))
+        np.testing.assert_array_equal(original.images[0], original_rgb(marked, size=(128, 128)))
+        np.testing.assert_array_equal(original.masks[0], mask)
+        self.assertFalse(np.array_equal(aligned.images[0], original.images[0]))
+
+    def test_probe_prepares_only_development_images(self):
+        prepared = prepare(self.root, [], self.development, self.cache, orientation="original")
+        self.assertEqual([row["image_id"] for row in prepared.index], ["b.tif"])
+        self.assertEqual(prepared.images.shape, (1, 224, 224, 3))
+        with Image.open(self.root / "b.tif") as photo:
+            np.testing.assert_array_equal(prepared.images[0], original_rgb(photo))
+
+    def test_invalid_preparation_options(self):
+        with self.assertRaisesRegex(ValueError, "size"):
+            self.prepare(size=0)
+        with self.assertRaisesRegex(ValueError, "orientation"):
+            self.prepare(orientation="unknown")
+        with self.assertRaisesRegex(ValueError, "together"):
+            prepare(self.root, self.reference, cache_dir=self.cache)
 
     def test_content_reuse_and_integrity(self):
         first = self.prepare()

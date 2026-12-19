@@ -12,7 +12,7 @@ import numpy as np
 import torch
 from torchvision.models import resnet18
 
-from coin_data.cache import Prepared
+from coin_data.cache import Prepared, prepare
 from experiments import ijepa_patch_knn, patchcore, resnet18_global_knn
 from evaluation.evaluation import evaluate, score_rows
 
@@ -31,13 +31,17 @@ class RunnerTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "coin.tif"
             photo.save(path)
-            batches = patchcore.patchcore_batches(torch.nn.Identity(), [path], None, "cpu", 1)
-            images, metadata = next(batches)
+            prepared = prepare(path.parent, [], [{"image_id": path.name}], path.parent,
+                               orientation="original", size=patchcore.IMAGE_SIZE)
+            batches = patchcore.patchcore_batches(torch.nn.Identity(), prepared.images, "cpu", 1)
+            images, count = next(batches)
 
         mean, std = patchcore.encoding.IMAGENET_NORMALIZATION
         rgb = images[0].permute(1, 2, 0).numpy() * std + mean
         np.testing.assert_array_equal(np.rint(rgb * 255), original_rgb(photo, size=(128, 128)))
-        self.assertEqual(metadata[0], (0.0, None))
+        self.assertEqual(count, 1)
+        self.assertIsNone(prepared.index[0]["face"])
+        self.assertEqual(prepared.index[0]["rotation_ccw_degrees"], 0.0)
 
     def test_patchcore_reports_held_out_f1(self):
         rows = [dict(fold=i, actual=y, anomaly_score=score)
@@ -69,6 +73,37 @@ class RunnerTests(unittest.TestCase):
             derived.write_text(MANIFEST.read_text().replace(".tif", ".png"))
             with self.assertRaisesRegex(ValueError, "original .tif"):
                 load_manifest(derived, root)
+
+    def test_probe_prepares_manifest_in_order_only_on_feature_cache_miss(self):
+        from PIL import Image, ImageDraw
+        from coin_data.dataset import FAMILIES, write_csv
+        from coin_data.preprocess import original_rgb
+        from experiments import ijepa_linear_probe as probe
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest = root / "split.csv"
+            folder = root / "photos" / FAMILIES[0] / "test/good"
+            folder.mkdir(parents=True)
+            rows, expected = [], []
+            for i in (3, 0, 2, 4, 1):
+                path = folder / f"{i}.tif"
+                photo = Image.new("RGB", (256, 256))
+                ImageDraw.Draw(photo).ellipse((13, 13, 242, 242), fill=(100, 130, 50 + i))
+                photo.save(path)
+                expected.append(np.asarray(original_rgb(photo)))
+                rows.append(dict(path=path.relative_to(root) if i % 2 else path, label=0,
+                                 category="good", fold=i))
+            write_csv(manifest, rows)
+            args = SimpleNamespace(manifest=manifest, dataset_root=None, cache_dir=root / "cache",
+                                   feature_cache=root / "features.npz", checkpoint=root / "unused")
+            features = np.zeros((5, 4, 1280), dtype=np.float32)
+            with patch.object(probe, "pooled_features", return_value=features) as encode:
+                probe.load_probe_data(probe.ENCODER, args)
+                np.testing.assert_array_equal(encode.call_args.args[0], expected)
+            with patch.object(probe, "prepare", side_effect=AssertionError):
+                data = probe.load_probe_data(probe.ENCODER, args)
+                np.testing.assert_array_equal(data[-1], features)
 
     def test_probe_holds_out_each_fold_and_restores_image_order(self):
         from experiments.ijepa_linear_probe import out_of_fold_logits
@@ -107,7 +142,7 @@ class RunnerTests(unittest.TestCase):
         data = ([{"category": "example"}] * 10, list(map(str, range(10))), labels, folds, features)
         with TemporaryDirectory() as tmp, patch.object(
             probe, "out_of_fold_logits", return_value=labels * 2 - 1
-        ) as fit, patch.object(probe.visualization, "save_probe_matrix"):
+        ) as fit, patch.object(probe.evaluation, "save_confusion_matrix"):
             summary = probe.compare_probes(data, Path(tmp))
             self.assertTrue((Path(tmp) / "comparison.csv").is_file())
 
@@ -141,7 +176,7 @@ class RunnerTests(unittest.TestCase):
                                   (resnet18_global_knn, "resnet18_global_knn", None)]:
             args = module.parse_args([])
             self.assertEqual((args.k, getattr(args, "m", None)), (4, m))
-            self.assertEqual(args.output_dir, Path("results") / folder / "local")
+            self.assertEqual(args.output_dir, Path(".coin-cache") / folder)
         for module, argv in [(resnet18_global_knn, ["--m", "3"]), (ijepa_patch_knn, ["--k", "0"]),
                              (ijepa_patch_knn, ["--m", "257"])]:
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
