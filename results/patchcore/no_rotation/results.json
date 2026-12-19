@@ -1,0 +1,51 @@
+{
+  "train_count": 4243,
+  "seed": 42,
+  "backbone": "resnet18",
+  "layers": [
+    "layer2",
+    "layer3"
+  ],
+  "image_size": 128,
+  "coreset_sampling_ratio": 0.001,
+  "coreset_patches": 1086,
+  "preprocessing": "masked_RGB_resize_normalization",
+  "method": "PatchCore (no rotation)",
+  "cross_validation": false,
+  "final_test_evaluated": false,
+  "threshold": 11.602594375610352,
+  "decision_rule": "anomaly_score >= threshold",
+  "threshold_selection": "best_f1_on_validation",
+  "validation_count": 880,
+  "validation_good": 531,
+  "validation_defective": 349,
+  "n": 880,
+  "f1": 0.82574568288854,
+  "precision": 0.9131944444444444,
+  "recall": 0.7535816618911175,
+  "false_positive_rate": 0.047080979284369114,
+  "accuracy": 0.8738636363636364,
+  "tn": 506,
+  "fp": 25,
+  "fn": 86,
+  "tp": 263,
+  "auroc": 0.9108564151544094,
+  "average_precision": 0.9130840659018857,
+  "confusion_matrix": [
+    [
+      506,
+      25
+    ],
+    [
+      86,
+      263
+    ]
+  ],
+  "class_order": [
+    "good",
+    "defective"
+  ],
+  "matrix_rows": "actual",
+  "matrix_columns": "predicted",
+  "metrics_scope": "validation set"
+}
