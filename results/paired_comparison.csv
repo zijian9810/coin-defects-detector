@@ -1,0 +1,11 @@
+group,n,both_correct,both_wrong,ijepa_only_correct,resnet_only_correct,ijepa_correct,resnet_correct
+all_images,880,685,29,81,85,766,770
+all_defects,349,247,22,50,30,297,277
+DIRTY,93,76,2,10,5,86,81
+Different_pressures,70,63,0,0,7,63,70
+OXIDIZED,53,49,2,2,0,51,49
+DAMAGED,101,44,14,38,5,82,49
+all_good,531,438,7,31,55,469,493
+7_partially_erased,17,4,0,0,13,4,17
+Building_partially_erased,8,8,0,0,0,8,8
+Star_partially_erased,7,3,4,0,0,3,3

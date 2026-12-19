@@ -218,11 +218,24 @@ __marimo__/
 .streamlit/secrets.toml
 
 # Generated coin inputs and frozen feature caches
-/JEPA/data/
-/JEPA/cache/
 /pretrained/
 /dataset_public_manufacturing_defects/
 /dataset_public_circulation_quality/
 /processed_data/ssl_train.csv
 /processed_data/final_test.csv
+
+# Local run outputs, weights and per-image reports
+/.coin-cache/
+/results/*/local/
+/results/paired_comparison.local.csv
+/DINO/data/
+/DINO/cache/
+/DINO/runs/
+/DINO/pretrained/
+
+# Keep earlier local runs and caches out of Git after the directory move
+/runs/
+/JEPA/data/
+/JEPA/cache/
 /JEPA/runs/
+/PatchCore/results/

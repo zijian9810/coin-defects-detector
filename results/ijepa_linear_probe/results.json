@@ -1,0 +1,218 @@
+{
+  "epochs": 40,
+  "variant": "original",
+  "preprocessing_version": "masked-rgb-v1",
+  "method": "I-JEPA linear probe \u00b7 Masked RGB",
+  "cross_validation": true,
+  "final_test_evaluated": false,
+  "decision_rule": "logit > 0",
+  "threshold": 0.0,
+  "threshold_selection": "fixed_zero",
+  "n": 880,
+  "f1": 0.8971684053651267,
+  "precision": 0.9347826086956522,
+  "recall": 0.8624641833810889,
+  "false_positive_rate": 0.03954802259887006,
+  "accuracy": 0.9215909090909091,
+  "tn": 510,
+  "fp": 21,
+  "fn": 48,
+  "tp": 301,
+  "auroc": 0.9673805707995403,
+  "average_precision": 0.9612796820136207,
+  "confusion_matrix": [
+    [
+      510,
+      21
+    ],
+    [
+      48,
+      301
+    ]
+  ],
+  "class_order": [
+    "good",
+    "defective"
+  ],
+  "matrix_rows": "actual",
+  "matrix_columns": "predicted",
+  "metrics_scope": "pooled held-out development predictions",
+  "folds": [
+    {
+      "n": 176,
+      "f1": 0.8695652173913043,
+      "precision": 0.8823529411764706,
+      "recall": 0.8571428571428571,
+      "false_positive_rate": 0.07547169811320754,
+      "accuracy": 0.8977272727272727,
+      "tn": 98,
+      "fp": 8,
+      "fn": 10,
+      "tp": 60,
+      "auroc": 0.9718328840970349,
+      "average_precision": 0.958923712756634,
+      "held_out_fold": 0,
+      "threshold": 0.0,
+      "calibration_n": 0
+    },
+    {
+      "n": 176,
+      "f1": 0.8939393939393939,
+      "precision": 0.9516129032258065,
+      "recall": 0.8428571428571429,
+      "false_positive_rate": 0.02830188679245283,
+      "accuracy": 0.9204545454545454,
+      "tn": 103,
+      "fp": 3,
+      "fn": 11,
+      "tp": 59,
+      "auroc": 0.9626684636118599,
+      "average_precision": 0.9598639374435702,
+      "held_out_fold": 1,
+      "threshold": 0.0,
+      "calibration_n": 0
+    },
+    {
+      "n": 176,
+      "f1": 0.9147286821705426,
+      "precision": 0.9833333333333333,
+      "recall": 0.855072463768116,
+      "false_positive_rate": 0.009345794392523364,
+      "accuracy": 0.9375,
+      "tn": 106,
+      "fp": 1,
+      "fn": 10,
+      "tp": 59,
+      "auroc": 0.9790058241907084,
+      "average_precision": 0.9778182305619217,
+      "held_out_fold": 2,
+      "threshold": 0.0,
+      "calibration_n": 0
+    },
+    {
+      "n": 176,
+      "f1": 0.8695652173913043,
+      "precision": 0.8823529411764706,
+      "recall": 0.8571428571428571,
+      "false_positive_rate": 0.07547169811320754,
+      "accuracy": 0.8977272727272727,
+      "tn": 98,
+      "fp": 8,
+      "fn": 10,
+      "tp": 60,
+      "auroc": 0.9400269541778976,
+      "average_precision": 0.9306481248546102,
+      "held_out_fold": 3,
+      "threshold": 0.0,
+      "calibration_n": 0
+    },
+    {
+      "n": 176,
+      "f1": 0.9402985074626866,
+      "precision": 0.984375,
+      "recall": 0.9,
+      "false_positive_rate": 0.009433962264150943,
+      "accuracy": 0.9545454545454546,
+      "tn": 105,
+      "fp": 1,
+      "fn": 7,
+      "tp": 63,
+      "auroc": 0.980323450134771,
+      "average_precision": 0.9776916414817369,
+      "held_out_fold": 4,
+      "threshold": 0.0,
+      "calibration_n": 0
+    }
+  ],
+  "mean_fold_f1": 0.8976194036710463,
+  "sd_fold_f1": 0.03042141728491999,
+  "total": 880,
+  "errors": 69,
+  "matrix_axes": "rows=actual, columns=predicted",
+  "per_fold": {
+    "0": [
+      [
+        98,
+        8
+      ],
+      [
+        10,
+        60
+      ]
+    ],
+    "1": [
+      [
+        103,
+        3
+      ],
+      [
+        11,
+        59
+      ]
+    ],
+    "2": [
+      [
+        106,
+        1
+      ],
+      [
+        10,
+        59
+      ]
+    ],
+    "3": [
+      [
+        98,
+        8
+      ],
+      [
+        10,
+        60
+      ]
+    ],
+    "4": [
+      [
+        105,
+        1
+      ],
+      [
+        7,
+        63
+      ]
+    ]
+  },
+  "per_category": {
+    "7_partially_erased": {
+      "total": 17,
+      "misclassified": 1
+    },
+    "Building_partially_erased": {
+      "total": 8,
+      "misclassified": 0
+    },
+    "DAMAGED": {
+      "total": 101,
+      "misclassified": 34
+    },
+    "DIRTY": {
+      "total": 93,
+      "misclassified": 10
+    },
+    "Different_pressures": {
+      "total": 70,
+      "misclassified": 1
+    },
+    "OXIDIZED": {
+      "total": 53,
+      "misclassified": 0
+    },
+    "Star_partially_erased": {
+      "total": 7,
+      "misclassified": 2
+    },
+    "good": {
+      "total": 531,
+      "misclassified": 21
+    }
+  }
+}
