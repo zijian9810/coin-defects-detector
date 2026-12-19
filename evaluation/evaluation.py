@@ -1,4 +1,4 @@
-"""Turn coin scores into predictions, metrics and figures for the four experiments."""
+"""Evaluate coin predictions, plot confusion matrices and save reports."""
 
 import argparse
 import json
@@ -7,21 +7,27 @@ from collections import defaultdict
 from pathlib import Path
 
 import numpy as np
+from matplotlib import colormaps
+from matplotlib.figure import Figure
+from matplotlib.patches import Rectangle
 from sklearn.metrics import average_precision_score, confusion_matrix, roc_auc_score
 
-from coin_data.dataset import development_rows, image_id, read_csv, write_csv
+from coin_data.cache import DEFAULT_CACHE
+from coin_data.dataset import FAMILIES, development_rows, image_id, read_csv, write_csv
 from coin_data.preprocess import FACES
 
-from . import visualization
 from .calibration import cross_fit, fit_threshold, fit_validation_threshold
 
 
-def evaluate(rows, output_dir, *, method, protocol="cross_fit", k=4, m=None, threshold=None, metadata=None):
-    """Apply the experiment's decision rule, then report the same metrics for every method."""
-    if protocol == "cross_fit":
+def evaluate(rows, output_dir, *, method, protocol="cross_fit", k=None, m=None, threshold=None, metadata=None):
+    """Apply a decision rule and save predictions, metrics and a confusion matrix."""
+    # Check the published split only when scoring CoinDefect6k paths.
+    if protocol == "cross_fit" and any(
+        folder in str(row.get("image_id", "")) for row in rows for folder in FAMILIES
+    ):
         rows = _match_manifest(rows)
     if protocol != "validation" and threshold is not None:
-        raise ValueError("Only PatchCore accepts a supplied threshold")
+        raise ValueError("A supplied threshold requires protocol='validation'")
     actual = np.array([row["actual"] for row in rows])
     score_column = "logit" if protocol == "logit" else "anomaly_score"
     scores = np.array([row[score_column] for row in rows], dtype=float)
@@ -38,24 +44,21 @@ def evaluate(rows, output_dir, *, method, protocol="cross_fit", k=4, m=None, thr
     result.update(method=method, cross_validation=folds is not None, final_test_evaluated=False)
     cutoffs = None
     if protocol == "cross_fit":
-        # kNN: each image uses a cutoff fitted without its own fold.
         predicted, cutoffs = cross_fit(actual, scores, folds)
-        result.update(k=k, decision_rule="anomaly_score >= threshold",
+        result.update(decision_rule="anomaly_score >= threshold",
                       threshold_selection="maximize defective-class F1 on four folds, higher cutoff wins ties",
                       final_threshold=fit_threshold(actual, scores),
                       final_threshold_scope=f"all {len(rows)} development images for future use")
+        if k is not None:
+            result["k"] = k
         if m is not None:
             result["m"] = m
-        plot = visualization.save_confusion_matrix
 
     elif protocol == "logit":
-        # The probe already produced one held-out logit per image.
         predicted = probe_predictions(scores)
         result.update(decision_rule="logit > 0", threshold=0.0, threshold_selection="fixed_zero")
-        plot = visualization.save_probe_matrix
 
     elif protocol == "validation":
-        # PatchCore fits one cutoff on the full validation set unless supplied.
         cutoff = fit_validation_threshold(actual, scores) if threshold is None else threshold
         if not np.isfinite(cutoff):
             raise ValueError("Expected a finite cutoff")
@@ -64,12 +67,11 @@ def evaluate(rows, output_dir, *, method, protocol="cross_fit", k=4, m=None, thr
                       threshold_selection="best_f1_on_validation" if threshold is None else "user_supplied",
                       validation_count=len(rows), validation_good=int((actual == 0).sum()),
                       validation_defective=int(actual.sum()))
-        plot = visualization.save_patchcore_matrix
     else:
         raise ValueError(f"Unknown evaluation protocol: {protocol}")
 
     result.update(metrics(actual, predicted, scores))
-    result.update(confusion_matrix=_matrix(result), class_order=["good", "defective"],
+    result.update(class_order=["good", "defective"],
                   matrix_rows="actual", matrix_columns="predicted", metrics_scope="validation set")
     if folds is not None:
         result.update(_fold_summary(actual, predicted, scores, folds, cutoffs))
@@ -84,20 +86,21 @@ def evaluate(rows, output_dir, *, method, protocol="cross_fit", k=4, m=None, thr
     groups = list(breakdowns(decisions))
     if protocol == "logit":
         _add_probe_counts(result, groups)
-    _write_report(Path(output_dir), result, decisions, groups, plot)
+    _write_report(Path(output_dir), result, decisions, groups)
     if protocol == "cross_fit":
         write_csv(Path(output_dir) / "scores.csv", rows)
     return result
 
 
-def _write_report(output, result, decisions, groups, plot):
-    """Write the files shared by all four experiments."""
+def _write_report(output, result, decisions, groups):
+    """Write the shared report and any available group breakdowns."""
     output.mkdir(parents=True, exist_ok=True)
     if result["cross_validation"]:
         write_csv(output / "fold_metrics.csv", result["folds"])
     write_csv(output / "predictions.csv", decisions)
-    write_csv(output / "breakdowns.csv", groups)
-    plot(result, output / "confusion_matrix.png")
+    if groups:
+        write_csv(output / "breakdowns.csv", groups)
+    save_confusion_matrix(result, output / "confusion_matrix.png")
     (output / "results.json").write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
 
 
@@ -113,7 +116,8 @@ def probe_predictions(logits):
 
 def metrics(actual, predicted, scores):
     """Compute binary metrics for one fold or a complete set of predictions."""
-    tn, fp, fn, tp = confusion_counts(actual, predicted).ravel().tolist()
+    counts = confusion_counts(actual, predicted)
+    tn, fp, fn, tp = counts.ravel().tolist()
     good = tn + fp
     defects = tp + fn
     return dict(
@@ -123,23 +127,60 @@ def metrics(actual, predicted, scores):
         recall=tp / defects if defects else None,
         false_positive_rate=fp / good if good else None,
         accuracy=(tp + tn) / len(actual),
-        tn=tn, fp=fp, fn=fn, tp=tp,
+        tn=tn, fp=fp, fn=fn, tp=tp, confusion_matrix=counts.tolist(),
         auroc=float(roc_auc_score(actual, scores)) if good and defects else None,
         average_precision=float(average_precision_score(actual, scores)) if defects else None,
     )
 
 
-def _matrix(stats):
-    return [[stats["tn"], stats["fp"]], [stats["fn"], stats["tp"]]]
+def _draw_matrix(ax, counts, *, labels=("Good", "Defective"), maximum=None, percentages=False):
+    """Draw counts on the same axes for all detectors."""
+    counts = np.asarray(counts)
+    maximum = maximum or counts.max()
+    ax.imshow(counts, cmap="Blues", vmin=0, vmax=maximum)
+    rows = [f"{name}\n({total} images)" for name, total in zip(labels, counts.sum(axis=1))]
+    ax.set_xticks([0, 1], labels=labels)
+    ax.set_yticks([0, 1], labels=rows if percentages else labels)
+    ax.set(xlabel="Predicted class", ylabel="Actual class")
+    ax.tick_params(length=0, pad=7)
+    for (i, j), count in np.ndenumerate(counts):
+        total = counts[i].sum()
+        share = f"\n({count / total:.1%})" if percentages and total else ""
+        ax.text(j, i, f"{count}{share}", ha="center", va="center",
+                fontsize=16 if percentages else 13, weight="bold",
+                color="white" if count > 0.55 * maximum else "#122D41")
+
+
+def save_confusion_matrix(result, path, *, settings=None, note=None):
+    """Plot a metrics() or evaluate() report with percentages by actual class."""
+    title = "Confusion matrix"
+    if result.get("method"):
+        title = f"{result['method']} · {title}"
+    summary = [f"{result['n']} images", f"Defect F1 {result['f1']:.2%}"]
+    if result.get("auroc") is not None:
+        summary.append(f"AUROC {result['auroc']:.2%}")
+    if settings:
+        summary.append(settings)
+
+    fig = Figure(figsize=(7.5, 6), layout="constrained")
+    ax = fig.subplots()
+    labels = result.get("class_order", ("Good", "Defective"))
+    _draw_matrix(ax, result["confusion_matrix"], labels=labels, percentages=True)
+    fig.suptitle(title, weight="bold", fontsize=15)
+    ax.set_title(" · ".join(summary), fontsize=12, pad=12)
+    if note:
+        fig.supxlabel(note, fontsize=10, color="#3B566A")
+    fig.savefig(path, dpi=175)
 
 
 def breakdowns(rows):
     """Summarize errors after prediction. Leave undefined rates blank."""
     groups = defaultdict(list)
     for row in rows:
-        category = row["category"]
-        groups[("category", category, "", "")].append(row)
-        match = re.search(r"(CAM\d+)-(\d{4})(\d{2})(\d{2})", row["image_id"])
+        category = row.get("category")
+        if category:
+            groups[("category", category, "", "")].append(row)
+        match = re.search(r"(CAM\d+)-(\d{4})(\d{2})(\d{2})", str(row.get("image_id", "")))
         if not match:
             continue
         camera, year, month, day = match.groups()
@@ -164,11 +205,12 @@ def breakdowns(rows):
 
 
 def _fold_summary(actual, predicted, scores, folds, cutoffs):
-    """Summarize held-out predictions for the two kNN detectors and the linear probe."""
+    """Summarize held-out predictions for each fold."""
     details = []
     for fold in range(5):
         held = folds == fold
         stats = metrics(actual[held], predicted[held], scores[held])
+        del stats["confusion_matrix"]  # The fold CSV already has tn, fp, fn and tp.
         stats["held_out_fold"] = fold
         stats["threshold"] = float(cutoffs[held][0]) if cutoffs is not None else 0.0
         stats["calibration_n"] = int((~held).sum()) if cutoffs is not None else 0
@@ -184,7 +226,10 @@ def _add_probe_counts(result, groups):
     result["total"] = result["n"]
     result["errors"] = result["fp"] + result["fn"]
     result["matrix_axes"] = "rows=actual, columns=predicted"
-    result["per_fold"] = {str(row["held_out_fold"]): _matrix(row) for row in result["folds"]}
+    result["per_fold"] = {
+        str(row["held_out_fold"]): [[row["tn"], row["fp"]], [row["fn"], row["tp"]]]
+        for row in result["folds"]
+    }
     result["per_category"] = {}
     for row in groups:
         if row["group"] == "category":
@@ -247,6 +292,8 @@ def report_knn(development, prepared, scores, info, output, *, method, k, m=None
 def _read_predictions(folder):
     """Index saved kNN decisions by image ID so the file order doesn't matter."""
     report = json.loads((folder / "results.json").read_text())
+    if "k" not in report:
+        raise ValueError("Paired kNN comparison requires the neighbor count. Pass --k during replay.")
     thresholds = {row["held_out_fold"]: row["threshold"] for row in report["folds"]}
     rows = _match_manifest(read_csv(folder / "predictions.csv"))
     for row in rows:
@@ -292,28 +339,110 @@ def compare(ijepa, resnet18, output):
     return rows
 
 
+def save_probe_grid(matrices, settings, output_path, *, layer):
+    """Compare the four I-JEPA classifiers on a common color scale."""
+
+    figure = Figure(figsize=(9, 8), layout="constrained")
+    axes = figure.subplots(2, 2)
+    panels = [
+        (f"layer{layer}", f"Layer {layer} · Linear"),
+        ("last4", "Last four layers · Linear"),
+        (f"layer{layer}_bn", f"Layer {layer} · BatchNorm + Linear"),
+        ("last4_bn", "Last four layers · BatchNorm + Linear"),
+    ]
+    largest_count = max(counts.max() for counts in matrices.values())
+    for ax, (name, title) in zip(axes.flat, panels):
+        counts = matrices[name]
+        accuracy = counts.trace() / counts.sum()
+        _draw_matrix(ax, counts, maximum=largest_count)
+        learning_rate, epochs = settings[name]
+        ax.set_title(f"{title}\nLearning rate {learning_rate}, {epochs} epochs\n"
+                     f"Validation accuracy {accuracy:.1%} ({counts.trace()}/{counts.sum()})")
+
+    output_path = Path(output_path)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(output_path, dpi=180)
+
+
+def save_anomaly_map(run_dir, cache_dir, index, output):
+    """Display one aligned coin, its patch scores and the patches used for the decision."""
+    info = json.loads((run_dir / "features.json").read_text())
+    rows = read_csv(run_dir / "predictions.csv")
+    if not 0 <= index < len(rows):
+        raise ValueError(f"Choose a development index from 0 to {len(rows) - 1}")
+    row = rows[index]
+    cache = cache_dir / "inputs" / info["input_cache"]
+    absolute = info["n_reference"] + index
+    meta = json.loads((cache / "index.json").read_text())[absolute]
+    if row["image_id"] != meta["image_id"]:
+        raise ValueError("Prepared images and predictions disagree")
+    image = np.load(cache / "images.npy", mmap_mode="r")[absolute]
+    with np.load(run_dir / "patch_matches.npz") as matches:
+        heat = matches["patch_scores"][index]
+        top = matches["top_patch_indices"][index]
+    if (" ".join(map(str, top)) != row["top_patch_indices"] or
+            not np.isclose(heat.flat[top].mean(), float(row["anomaly_score"]), atol=1e-12, rtol=0)):
+        raise ValueError("Patch map and recorded score disagree")
+
+    fig = Figure(figsize=(9.4, 5.9), layout="constrained")
+    left, right = fig.subplots(1, 2)
+    labels = ("good", "defective")
+    actual, prediction = (labels[int(row[k])] for k in ("actual", "predicted"))
+    fig.suptitle(f"Coin {index} · Fold {row['fold']}", fontsize=16, weight="bold")
+    left.set_title(f"Actual {actual} · Predicted {prediction}")
+    right.set_title(f"Score {float(row['anomaly_score']):.4f} · Held-out cutoff {float(row['threshold']):.4f}")
+    left.imshow(image)
+    cmap = colormaps["magma"].with_extremes(bad="#D8E2E4")
+    im = right.imshow(heat, cmap=cmap, interpolation="nearest")
+    for axis in left, right:
+        axis.set_axis_off()
+    for cell in top:
+        y, x = np.unravel_index(cell, heat.shape)
+        right.add_patch(Rectangle((x - 0.5, y - 0.5), 1, 1, ec="cyan", lw=1.6, fill=False))
+    fig.colorbar(im, ax=[left, right], orientation="horizontal", shrink=0.6, pad=0.04,
+                 label="Mean cosine distance to good patches")
+    fig.supxlabel(f"The {len(top)} outlined cells determine the score. Gray cells were excluded from matching.",
+                  fontsize=10, color="#3B566A")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(output, dpi=155)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
 
-    replay = commands.add_parser("replay", help="Recompute a kNN report from saved scores")
+    replay = commands.add_parser("replay", help="Recompute a five-fold report from saved scores")
     replay.add_argument("--scores", required=True, type=Path)
     replay.add_argument("--output-dir", required=True, type=Path)
     replay.add_argument("--method", required=True, help="Detector name for the figure and report")
-    replay.add_argument("--k", type=int, default=4, help="Number of neighbors used for scoring")
+    replay.add_argument("--k", type=int, help="Number of neighbors used for scoring, if applicable")
     replay.add_argument("--m", type=int, help="Number of top patches, omit for whole-coin scores")
 
     pair = commands.add_parser("compare", help="Compare I-JEPA and ResNet-18 predictions by coin")
-    pair.add_argument("--ijepa", type=Path, default=Path("results/ijepa_patch_knn/local"))
-    pair.add_argument("--resnet18", type=Path, default=Path("results/resnet18_global_knn/local"))
-    pair.add_argument("--output", type=Path, default=Path("results/paired_comparison.local.csv"))
+    pair.add_argument("--ijepa", type=Path, default=DEFAULT_CACHE / "ijepa_patch_knn")
+    pair.add_argument("--resnet18", type=Path, default=DEFAULT_CACHE / "resnet18_global_knn")
+    pair.add_argument("--output", type=Path, default=DEFAULT_CACHE / "paired_comparison.csv")
+
+    heatmap = commands.add_parser("heatmap", help=save_anomaly_map.__doc__)
+    heatmap.add_argument("--run-dir", type=Path, default=DEFAULT_CACHE / "ijepa_patch_knn")
+    heatmap.add_argument("--cache-dir", type=Path, default=DEFAULT_CACHE)
+    heatmap.add_argument("--index", type=int, default=0, help="Zero-based row of predictions.csv")
+    heatmap.add_argument("--output", type=Path)
 
     args = parser.parse_args(argv)
     if args.command == "compare":
         rows = compare(args.ijepa, args.resnet18, args.output)
         print(f"Paired {rows[0]['n']} held-out decisions in {args.output}")
+    elif args.command == "heatmap":
+        output = args.output or args.run_dir / f"map_{args.index}.png"
+        save_anomaly_map(args.run_dir, args.cache_dir, args.index, output)
     else:
-        result = evaluate(read_csv(args.scores), args.output_dir, method=args.method, k=args.k, m=args.m)
+        rows = read_csv(args.scores)
+        for row in rows:
+            row["actual"] = int(row["actual"])
+            row["fold"] = int(row["fold"])
+            row["anomaly_score"] = float(row["anomaly_score"])
+        result = evaluate(rows, args.output_dir, method=args.method, k=args.k, m=args.m)
         print(f"{args.method} pooled F1 {result['f1']:.2%}")
         print(f"Confusion matrix (rows actual, good then defective) {result['confusion_matrix']}")
 

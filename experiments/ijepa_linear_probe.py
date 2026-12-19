@@ -10,13 +10,13 @@ import torch
 from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 
+from coin_data.cache import DEFAULT_CACHE, prepare
 from coin_data.dataset import image_id, read_csv, write_csv
-from coin_data.preprocess import MASKED_RGB_VERSION, original_rgb
-from evaluation import evaluation, visualization
+from coin_data.preprocess import MASKED_RGB_VERSION
+from evaluation import evaluation
 from experiments.utils import encoding
 
 ROOT = Path(__file__).resolve().parents[1]
-RESULTS = Path("results/ijepa_linear_probe/local")
 
 # The fixed probe and the grid use the same optimizer and shuffle order.
 LEARNING_RATE = 0.01
@@ -64,20 +64,15 @@ def pool_last_four(model, images):
     return torch.stack(pooled, dim=1)
 
 
-def pooled_features(paths, checkpoint, device, batch_size, *, cache, metadata):
+def pooled_features(images, checkpoint, device, batch_size):
     """Return one pooled vector per coin for each of the final four blocks."""
-    def compute():
-        torch.set_num_threads(6)
-        target = encoding.resolve_device(device)
-        model = load(checkpoint, target)
-        batches = encoding.encode_batches(
-            paths, lambda x: pool_last_four(model, x),
-            preprocess=lambda photo: (original_rgb(photo), None),
-            device=target, batch_size=batch_size,
-        )
-        return torch.cat([pooled for pooled, _ in batches]).numpy()
-
-    return encoding.cached_npz(cache, metadata, compute)
+    torch.set_num_threads(6)
+    target = encoding.resolve_device(device)
+    model = load(checkpoint, target)
+    batches = encoding.encode_batches(
+        images, lambda x: pool_last_four(model, x), device=target, batch_size=batch_size,
+    )
+    return torch.cat([pooled for pooled, _ in batches]).numpy()
 
 
 def load_manifest(manifest, dataset_root=None):
@@ -111,12 +106,17 @@ def load_probe_data(config, args):
     """Read the development split in order and reuse compatible pooled features."""
     manifest = args.manifest or ROOT / config["manifest"]
     rows, ids, labels, folds, paths = load_manifest(manifest, args.dataset_root)
-    features = pooled_features(
-        paths, args.checkpoint or ROOT / config["checkpoint"],
-        config["device"], config["encoder_batch_size"],
-        cache=args.feature_cache or ROOT / config["feature_cache"],
-        metadata=cache_metadata(ids, labels, folds),
-    )
+
+    def compute():
+        # Paths already include the dataset root or the manifest's parent directory.
+        development = [dict(image_id=name, path=path) for name, path in zip(ids, paths, strict=True)]
+        prepared = prepare(Path.cwd(), reference=[], development=development, cache_dir=args.cache_dir,
+                           orientation="original", size=224)
+        return pooled_features(prepared.images, args.checkpoint or ROOT / config["checkpoint"],
+                               config["device"], config["encoder_batch_size"])
+
+    cache = args.feature_cache or ROOT / config["feature_cache"]
+    features = encoding.cached_npz(cache, cache_metadata(ids, labels, folds), compute)
     if (features.shape != (len(rows), 4, 1280) or features.dtype != np.float32
             or not np.isfinite(features).all()):
         raise ValueError("Expected finite float32 features with shape [N, 4, 1280]")
@@ -257,7 +257,7 @@ def run_grid(data, output, *, layer=32):
                     if name not in best_matrices or cm.trace() > best_matrices[name].trace():
                         best_matrices[name] = cm
                         best_settings[name] = (rate, epochs)
-    visualization.save_probe_grid(
+    evaluation.save_probe_grid(
         best_matrices, best_settings, output / "confusion_matrices.png", layer=layer,
     )
     result = dict(trials=trials, best_settings=best_settings,
@@ -275,6 +275,8 @@ def main(argv=None):
     parser.add_argument("--variant", choices=["original"], help=argparse.SUPPRESS)
     parser.add_argument("--epochs", type=int, help=f"Training epochs (default {EPOCHS})")
     parser.add_argument("--dataset-root", type=Path, help="Parent of the two original dataset folders")
+    parser.add_argument("--cache-dir", type=Path, default=ROOT / DEFAULT_CACHE,
+                        help="Cache for prepared images")
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--checkpoint", type=Path)
     parser.add_argument("--feature-cache", type=Path, help="Verified NPZ cache, created if absent")
@@ -290,7 +292,7 @@ def main(argv=None):
         if getattr(args, key):
             config[key] = str(getattr(args, key))
     data = load_probe_data(config, args)
-    base = ROOT / RESULTS
+    base = ROOT / DEFAULT_CACHE / "ijepa_linear_probe"
     if args.grid_search:
         result = run_grid(data, args.output_dir or base / "sgd_grid_masked_rgb")
     elif args.compare:

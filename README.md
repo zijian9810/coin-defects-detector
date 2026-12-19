@@ -4,14 +4,14 @@ Manufacturing defects can leave a coin’s design uneven or incomplete. In circu
 
 | Good coin | Manufacturing defect | Circulation defect |
 |:---:|:---:|:---:|
-| ![Good coin with a clearly defined building to the right of the numeral 1](images/good.png) | ![Coin with part of the building to the right of the numeral 1 erased](images/manufacturing.png) | ![Coin with a dark spot of dirt beside the numeral 1](images/circulation.png) |
+| ![Good coin with a clearly defined building to the right of the numeral 1](docs/assets/good.png) | ![Coin with part of the building to the right of the numeral 1 erased](docs/assets/manufacturing.png) | ![Coin with a dark spot of dirt beside the numeral 1](docs/assets/circulation.png) |
 | Intact building to the right of the **1** | Partially erased building | Dark spot of dirt beside the **1** |
 
 ## Data
 
 We combined the manufacturing defects and circulation quality subsets of [CoinDefect6k](https://zenodo.org/records/18773634) into a single dataset of 6,003 images captured on [Proditec’s VISIA inspection system](https://proditec.com/products/visia-high-speed-inspection-for-blanks-coins/). All 4,243 images of good coins from the original training sets served as references for anomaly detection. We [split the 1,760 original test images](processed_data/prepare_data.py) equally between development (880 images, 531 good and 349 defective) and final testing (880 images, 530 good and 350 defective). We then divided the [development set](processed_data/supervised_5fold.csv) into five folds of 176 images each. Both splits used the same random seed (42) and preserved the proportions of good coins and each defect type as closely as possible.
 
-> **Remark.** The background varies by capture day, and [some days in our development set](results/README.md#where-the-methods-differ) include only good or only defective coins. To prevent models from using the background to infer the label, we [set it to pure black](coin_data/preprocess.py) in every experiment.
+> **Remark.** The background varies by capture day, and some days in our development set include only good or only defective coins. To prevent models from using the background to infer the label, we [set it to pure black](coin_data/preprocess.py) in every experiment.
 
 Szymon Bobek, Mehrdad Asadi, Sabri Manai, Najib Erbihi, Grzegorz J. Nalepa and Ann Nowe (2026). *CoinDefect6k: A Large-Scale Industrial Dataset for Multi-Class Visual Anomaly Detection* (version 1.0.0). Zenodo. [DOI 10.5281/zenodo.18773634](https://doi.org/10.5281/zenodo.18773634) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
@@ -19,9 +19,11 @@ Szymon Bobek, Mehrdad Asadi, Sabri Manai, Najib Erbihi, Grzegorz J. Nalepa and A
 
 We evaluated four methods using five-fold cross-validation on all 880 development images. For anomaly detection, we tested ResNet-18 with whole-coin kNN, I-JEPA with patch-level kNN, and PatchCore with and without rotation alignment. For supervised classification, we compared four linear probes on frozen I-JEPA features.
 
+[Reproduce all four experiments](docs/experiments.md) from the public photographs and compare your scores with the tables below.
+
 ### Unsupervised anomaly detection
 
-These methods learn what a normal coin looks like from 4,243 good reference images. For each held-out fold, they use labels from the other four folds to [choose the threshold that maximizes F1](evaluation/calibration.py). AUROC uses the raw anomaly scores.
+These methods learn what a normal coin looks like from 4,243 good reference images. For each held-out fold, they use labels from the other four folds to [choose the threshold that maximizes F1](docs/evaluation.md#calibration). AUROC uses the raw anomaly scores.
 
 #### ResNet-18
 
@@ -47,7 +49,7 @@ Each heatmap uses its own color scale. The cyan outlines mark the three patches 
 
 | Dirt on the surface | Partially erased building |
 |:---:|:---:|
-| [![Heatmap highlighting the dark mark near the lower-right rim](images/ijepa-heatmap.png)](images/ijepa-heatmap.png) | [![Heatmap highlighting the faded building to the right of the numeral 1](images/ijepa-building-heatmap.png)](images/ijepa-building-heatmap.png) |
+| [![Heatmap highlighting the dark mark near the lower-right rim](docs/assets/ijepa-heatmap.png)](docs/assets/ijepa-heatmap.png) | [![Heatmap highlighting the faded building to the right of the numeral 1](docs/assets/ijepa-building-heatmap.png)](docs/assets/ijepa-building-heatmap.png) |
 | The three patches near the lower-right rim score 0.4892, 0.4412 and 0.4397. Their mean is **0.4567**, well above the threshold of **0.0701**. | The three patches over the faded building score 0.0808, 0.0681 and 0.0661. Their mean is **0.0717**, just above the threshold of **0.0704**. |
 
 | Experiment | F1 | AUROC |
@@ -60,7 +62,7 @@ Each heatmap uses its own color scale. The cyan outlines mark the three patches 
 
 The coins in CoinDefect6k were photographed at different angles, and the [original benchmark](https://github.com/sbobek/coindefect6k/blob/main/coindefect6k_dataset_benchmark_anomalib.ipynb) preserves those angles. The same engraving can therefore appear upright on one coin and sideways on another. If the memory bank lacks a close match at that angle, PatchCore may flag an intact engraving as defective.
 
-Our solution is to **align coins before extracting patches**. We rotate each coin to match a template for its face, both when building the memory bank and when inspecting new coins. We [tested this change](results/patchcore/README.md) against the unaligned baseline with all other settings fixed.
+Our solution is to **align coins before extracting patches**. We rotate each coin to match a template for its face, both when building the memory bank and when inspecting new coins. We tested this change against the unaligned baseline with all other settings fixed.
 
 | Experiment | F1 | AUROC |
 |---|---:|---:|
@@ -86,9 +88,9 @@ For F1, we classify a coin as **defective** when the probe’s estimated probabi
 | [Last four blocks without BatchNorm](experiments/ijepa_linear_probe.py) | 64.48% | 84.70% |
 | [Last four blocks with BatchNorm](experiments/ijepa_linear_probe.py) | 89.72% | 96.74% |
 
-The [last four blocks with BatchNorm](results/ijepa_linear_probe/README.md) gave the highest F1 and AUROC. Without BatchNorm, the final block alone performed better on both metrics.
+The last four blocks with BatchNorm gave the highest F1 and AUROC. Without BatchNorm, the final block alone performed better on both metrics.
 
-[Five-fold split](processed_data/supervised_5fold.csv) · [Evaluation details](results/README.md) · [DINO notebook](DINO/results/run_experiment.ipynb)
+[Data guide](docs/data.md) · [Evaluation guide](docs/evaluation.md) · [Five-fold split](processed_data/supervised_5fold.csv) · [DINO notebook](DINO/results/run_experiment.ipynb)
 
 ## Setup
 
@@ -107,8 +109,8 @@ Put the [I-JEPA weights](https://dl.fbaipublicfiles.com/ijepa/IN1K-vit.h.14-300e
 ```sh
 # PatchCore (unsupervised)
 python -m pip install 'anomalib[core]==2.0.0' 'openvino==2025.4.1' 'timm==1.0.32' 'numpy<2' 'opencv-python<4.12'
-python -m experiments.patchcore --dataset-root "$DATA" --no-rotation
-python -m experiments.patchcore --dataset-root "$DATA"
+python -m experiments.patchcore --dataset-root "$DATA" --coreset-device cpu --no-rotation
+python -m experiments.patchcore --dataset-root "$DATA" --coreset-device cpu
 
 # I-JEPA patch kNN (unsupervised)
 python -m experiments.ijepa_patch_knn --dataset-root "$DATA"
@@ -120,11 +122,15 @@ python -m experiments.resnet18_global_knn --dataset-root "$DATA"
 python -m experiments.ijepa_linear_probe --dataset-root "$DATA" --compare
 ```
 
-Each run saves predictions, metrics and a confusion matrix under `results/<experiment>/local/`. Use `--output-dir` to keep runs separate. Allow about 8 GB for the kNN cache. Keep the full dataset, weights, caches and per-image results out of Git.
+All four experiments use [`prepare()`](docs/data.md#load-and-cache-images) to cache images at the required size and orientation. The two kNN detectors share the same aligned inputs. Allow about 8 GB for the kNN cache.
+
+Each run saves predictions, metrics and a confusion matrix under `.coin-cache/<experiment>/`. Use `--output-dir` to keep a report outside the cache. Keep the full dataset, weights and caches out of Git.
+
+For PatchCore, the saved report uses a single validation threshold. With the default settings, the script also prints the five-fold F1 and AUROC reported above.
 
 ```sh
 # After both kNN runs, compare their errors and reproduce the two I-JEPA heatmaps.
 python -m evaluation.evaluation compare
-python -m evaluation.visualization --index 0   # Dirt on the surface
-python -m evaluation.visualization --index 85  # Partially erased building
+python -m evaluation.evaluation heatmap --index 0   # Dirt on the surface
+python -m evaluation.evaluation heatmap --index 85  # Partially erased building
 ```

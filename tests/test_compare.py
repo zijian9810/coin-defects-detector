@@ -28,7 +28,7 @@ class ComparisonTests(unittest.TestCase):
 
         left, right = scores({0, 1}), scores({1, 2, 3})
         right[0].update(alignment)
-        with patch("evaluation.visualization.save_confusion_matrix"):
+        with patch("evaluation.evaluation.save_confusion_matrix"):
             evaluate(left, self.left, method="I-JEPA", k=4, m=3)
             evaluate(right[::-1], self.right, method="ResNet-18", k=4)
 

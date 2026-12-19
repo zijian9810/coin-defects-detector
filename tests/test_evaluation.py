@@ -11,7 +11,7 @@ import numpy as np
 
 from coin_data.dataset import MANIFEST
 from evaluation.calibration import cross_fit, fit_threshold
-from evaluation.evaluation import evaluate
+from evaluation.evaluation import evaluate, metrics, save_confusion_matrix
 
 
 class CalibrationTests(unittest.TestCase):
@@ -49,6 +49,32 @@ class CalibrationTests(unittest.TestCase):
         labels[folds == 0] = [1, 0]
         _, relabeled = cross_fit(labels, scores, folds)
         np.testing.assert_array_equal(before[:2], relabeled[:2])
+
+
+class SharedEvaluationTests(unittest.TestCase):
+    def test_classifier_predictions_need_no_calibration(self):
+        result = metrics([0, 0, 1, 1], [0, 1, 1, 1], [0.1, 0.6, 0.9, 0.8])
+        self.assertEqual(result["confusion_matrix"], [[1, 1], [0, 2]])
+        self.assertEqual(result["f1"], 0.8)
+        self.assertEqual(result["auroc"], 1.0)
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "matrix.png"
+            save_confusion_matrix(result, path)
+            self.assertTrue(path.read_bytes().startswith(b"\x89PNG"))
+
+    def test_detector_needs_only_labels_scores_and_folds(self):
+        scores = [0.1, 0.4, 0.2, 0.8, 0.3, 0.7, 0.5, 0.9, 0.2, 0.6]
+        rows = [dict(actual=i % 2, fold=i // 2, anomaly_score=s) for i, s in enumerate(scores)]
+        with TemporaryDirectory() as tmp:
+            result = evaluate(rows, tmp, method="Example detector")
+            self.assertNotIn("k", result)
+            self.assertNotIn("m", result)
+            self.assertEqual(result["final_threshold"], 0.4)
+            self.assertEqual(result["folds"][0]["threshold"], 0.6)
+            self.assertEqual(result["f1"], 0.8)
+            self.assertAlmostEqual(result["auroc"], 0.96)
+            self.assertEqual(result["confusion_matrix"], [[4, 1], [1, 4]])
+            self.assertFalse((Path(tmp) / "breakdowns.csv").exists())
 
 
 class PatchCoreTests(unittest.TestCase):

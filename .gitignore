@@ -226,8 +226,6 @@ __marimo__/
 
 # Local run outputs, weights and per-image reports
 /.coin-cache/
-/results/*/local/
-/results/paired_comparison.local.csv
 /DINO/data/
 /DINO/cache/
 /DINO/runs/
@@ -238,4 +236,3 @@ __marimo__/
 /JEPA/data/
 /JEPA/cache/
 /JEPA/runs/
-/PatchCore/results/
