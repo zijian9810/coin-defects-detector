@@ -6,12 +6,16 @@ import unittest
 from fractions import Fraction
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import numpy as np
 
 from coin_data.dataset import MANIFEST
-from evaluation.calibration import cross_fit, fit_threshold
-from evaluation.evaluation import evaluate, metrics, save_confusion_matrix
+from evaluation.calibration import fit_fold_thresholds, fit_threshold
+from evaluation.evaluation import evaluate, save_confusion_matrix
+from experiments.patchcore import report_validation
+from experiments.utils.knn import replay, report_scores
+from experiments.utils.reporting import save_report
 
 
 class CalibrationTests(unittest.TestCase):
@@ -40,20 +44,21 @@ class CalibrationTests(unittest.TestCase):
         folds = np.repeat(np.arange(5), 2)
         scores = np.tile([0.1, 0.8], 5)
         labels = np.tile([0, 1], 5)
-        decisions, before = cross_fit(labels, scores, folds)
+        before = fit_fold_thresholds(labels, scores, folds)
+        decisions = (scores >= before).astype(int)
         np.testing.assert_array_equal(decisions, labels)  # Equality at 0.8 counts as defective.
         scores[folds == 0] = [0.1, 0.3]
-        _, after = cross_fit(labels, scores, folds)
+        after = fit_fold_thresholds(labels, scores, folds)
         np.testing.assert_array_equal(before[:2], after[:2])
         self.assertTrue((after[2:] == 0.3).all())
         labels[folds == 0] = [1, 0]
-        _, relabeled = cross_fit(labels, scores, folds)
+        relabeled = fit_fold_thresholds(labels, scores, folds)
         np.testing.assert_array_equal(before[:2], relabeled[:2])
 
 
 class SharedEvaluationTests(unittest.TestCase):
     def test_classifier_predictions_need_no_calibration(self):
-        result = metrics([0, 0, 1, 1], [0, 1, 1, 1], [0.1, 0.6, 0.9, 0.8])
+        result = evaluate([0, 0, 1, 1], [0, 1, 1, 1], [0.1, 0.6, 0.9, 0.8])
         self.assertEqual(result["confusion_matrix"], [[1, 1], [0, 2]])
         self.assertEqual(result["f1"], 0.8)
         self.assertEqual(result["auroc"], 1.0)
@@ -62,11 +67,35 @@ class SharedEvaluationTests(unittest.TestCase):
             save_confusion_matrix(result, path)
             self.assertTrue(path.read_bytes().startswith(b"\x89PNG"))
 
+    def test_changing_decisions_changes_f1_but_preserves_ranking(self):
+        scores = [-2.5, 0.4, 0.5]
+        first = evaluate([0, 0, 1], [0, 0, 1], scores)
+        second = evaluate([0, 0, 1], [0, 1, 1], scores)
+        self.assertEqual(first["f1"], 1)
+        self.assertAlmostEqual(second["f1"], 2 / 3)
+        self.assertEqual(first["auroc"], second["auroc"])
+        self.assertNotIn("threshold", first)
+        self.assertNotIn("folds", first)
+
+    def test_single_class_keeps_both_axes(self):
+        stats = evaluate([0, 0], [1, 0], [0.7, 0.1])
+        self.assertEqual(stats["confusion_matrix"], [[1, 1], [0, 0]])
+        self.assertIsNone(stats["auroc"])
+        self.assertIsNone(stats["recall"])
+
+    def test_invalid_arrays_are_rejected(self):
+        for args in [([], [], []), ([1], [1, 0], [1]), ([0], [0], []),
+                     ([1], [2], [0.1]), ([-1], [0], [0.1]), ([1], [0], [np.nan])]:
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                evaluate(*args)
+
+
+class ExperimentReportTests(unittest.TestCase):
     def test_detector_needs_only_labels_scores_and_folds(self):
         scores = [0.1, 0.4, 0.2, 0.8, 0.3, 0.7, 0.5, 0.9, 0.2, 0.6]
         rows = [dict(actual=i % 2, fold=i // 2, anomaly_score=s) for i, s in enumerate(scores)]
         with TemporaryDirectory() as tmp:
-            result = evaluate(rows, tmp, method="Example detector")
+            result = report_scores(rows, tmp, method="Example detector")
             self.assertNotIn("k", result)
             self.assertNotIn("m", result)
             self.assertEqual(result["final_threshold"], 0.4)
@@ -76,6 +105,30 @@ class SharedEvaluationTests(unittest.TestCase):
             self.assertEqual(result["confusion_matrix"], [[4, 1], [1, 4]])
             self.assertFalse((Path(tmp) / "breakdowns.csv").exists())
 
+    def test_report_keeps_a_classifiers_decisions_and_uses_scores_for_auroc(self):
+        rows = [
+            dict(actual=0, predicted=0, confidence=0.6),
+            dict(actual=1, predicted=0, confidence=0.7),
+            dict(actual=1, predicted=1, confidence=0.9),
+        ]
+        with TemporaryDirectory() as tmp:
+            result = save_report(rows, tmp, method="Example classifier", score_column="confidence")
+            self.assertEqual(result["confusion_matrix"], [[1, 0], [1, 1]])
+            self.assertAlmostEqual(result["f1"], 2 / 3)
+            self.assertEqual(result["auroc"], 1.0)
+            self.assertNotIn("threshold", result)
+            self.assertFalse(result["cross_validation"])
+            self.assertFalse((Path(tmp) / "scores.csv").exists())
+
+    def test_custom_score_column_round_trips(self):
+        rows = [dict(actual=i % 2, fold=i // 2, distance=i % 2) for i in range(10)]
+        with TemporaryDirectory() as tmp, patch("builtins.print"):
+            settings = dict(method="Example detector", score_column="distance")
+            original = report_scores(rows, tmp, **settings)
+            rerun = replay(Path(tmp) / "scores.csv", Path(tmp) / "replay", **settings)
+            self.assertEqual(original["decision_rule"], "distance >= threshold")
+            self.assertEqual(original, rerun)
+
 
 class PatchCoreTests(unittest.TestCase):
     def run_validation(self, threshold=None):
@@ -84,8 +137,7 @@ class PatchCoreTests(unittest.TestCase):
             for i, (y, s) in enumerate([(1, 0.9), (0, 0.8), (0, 0.7), (1, 0.6)])
         ]
         with TemporaryDirectory() as tmp:
-            result = evaluate(rows, Path(tmp), method="PatchCore",
-                              protocol="validation", threshold=threshold)
+            result = report_validation(rows, Path(tmp), threshold=threshold)
             self.assertFalse((Path(tmp) / "fold_metrics.csv").exists())
             return result
 
@@ -117,7 +169,7 @@ class ReportTests(unittest.TestCase):
         rows = [dict(r, scored_patches=190) for r in reversed(self.rows)]
         with TemporaryDirectory() as tmp:
             out = Path(tmp)
-            result = evaluate(rows, out, method="Synthetic patch kNN", k=4, m=3)
+            result = report_scores(rows, out, method="Synthetic patch kNN", metadata={"k": 4, "m": 3})
             self.assertEqual(result["m"], 3)
             self.assertEqual(result["final_threshold"], 0.4)
             self.assertEqual(result["folds"][0]["threshold"], 0.8)
@@ -141,7 +193,7 @@ class ReportTests(unittest.TestCase):
         ):
             with self.subTest(change=change), TemporaryDirectory() as tmp:
                 with self.assertRaises(ValueError):
-                    evaluate([dict(row, **change), *self.rows[1:]], tmp, method="Test")
+                    report_scores([dict(row, **change), *self.rows[1:]], tmp, method="Test")
                 self.assertFalse(list(Path(tmp).iterdir()))
 
 

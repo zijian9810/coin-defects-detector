@@ -25,11 +25,13 @@ def fit_threshold(actual, scores):
     return float(best_cutoff)
 
 
-def cross_fit(actual, scores, folds):
+def fit_fold_thresholds(actual, scores, folds):
     """Choose each image's cutoff using only the other four folds."""
     actual = np.asarray(actual)
     scores = np.asarray(scores, dtype=float)
     folds = np.asarray(folds)
+    if actual.ndim != 1 or not (actual.shape == scores.shape == folds.shape):
+        raise ValueError("Expected one label, score and fold per image")
     if set(folds) != set(range(5)):
         raise ValueError("Expected folds 0 through 4")
 
@@ -37,7 +39,7 @@ def cross_fit(actual, scores, folds):
     for fold in range(5):
         held_out = folds == fold
         cutoffs[held_out] = fit_threshold(actual[~held_out], scores[~held_out])
-    return (scores >= cutoffs).astype(int), cutoffs
+    return cutoffs
 
 
 def fit_validation_threshold(actual, scores):

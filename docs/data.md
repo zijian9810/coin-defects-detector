@@ -107,4 +107,4 @@ You can also prepare images from the terminal. This optional command builds the 
 python -m coin_data.cache --dataset-root "$DATA" --orientation original --size 128
 ```
 
-Once you have one defect score per development image, see [Evaluating predictions](evaluation.md).
+If your detector produces only scores, see [Calibration](evaluation.md#calibration) to turn them into predictions. If you already have predictions, see [Evaluation and visualization](evaluation.md#evaluation-and-visualization).

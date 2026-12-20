@@ -14,7 +14,7 @@ from torchvision.models import resnet18
 
 from coin_data.cache import Prepared, prepare
 from experiments import ijepa_patch_knn, patchcore, resnet18_global_knn
-from evaluation.evaluation import evaluate, score_rows
+from experiments.utils.encoding import score_rows
 
 
 class RunnerTests(unittest.TestCase):
@@ -156,20 +156,44 @@ class RunnerTests(unittest.TestCase):
                                                learning_rate=probe.LEARNING_RATE, **probe.SGD))
 
     def test_probe_requires_a_strictly_positive_logit(self):
+        from experiments.ijepa_linear_probe import report_probe
+
         rows = [
             dict(image_id=str(i), category="DIRTY" if i % 2 else "good",
                  actual=i % 2, fold=i // 2, logit=logit)
             for i, logit in enumerate([0.0, 0.8] * 4 + [0.3, 0.0])
         ]
         with TemporaryDirectory() as tmp:
-            stats = evaluate(rows, Path(tmp), method="I-JEPA linear probe",
-                             protocol="logit", metadata={"epochs": 40})
+            stats = report_probe(rows, Path(tmp), metadata={"epochs": 40})
             self.assertEqual(stats["confusion_matrix"], [[4, 1], [1, 4]])
             self.assertEqual(stats["f1"], 0.8)
             self.assertEqual(stats["per_fold"]["4"], [[0, 1], [1, 0]])
             self.assertEqual(stats["per_category"]["DIRTY"], {"total": 5, "misclassified": 1})
             self.assertEqual(stats["threshold"], 0.0)
+            self.assertEqual(stats["folds"][0]["threshold"], 0.0)
+            self.assertEqual(stats["folds"][0]["calibration_n"], 0)
+            self.assertEqual(json.loads((Path(tmp) / "results.json").read_text()), stats)
             self.assertTrue((Path(tmp) / "fold_metrics.csv").is_file())
+
+    def test_heatmap_uses_saved_scores_without_loading_an_encoder(self):
+        from coin_data.dataset import write_csv
+
+        with TemporaryDirectory() as tmp:
+            run = Path(tmp)
+            cache = run / "inputs" / "example"
+            cache.mkdir(parents=True)
+            (cache / "index.json").write_text(json.dumps([{"image_id": "coin"}]))
+            np.save(cache / "images.npy", np.zeros((1, 16, 16, 3), dtype=np.uint8))
+            (run / "features.json").write_text(json.dumps({"input_cache": "example", "n_reference": 0}))
+            write_csv(run / "predictions.csv", [
+                dict(image_id="coin", actual=1, predicted=1, fold=0, threshold=0.4,
+                     anomaly_score=0.7, top_patch_indices="3 2 1")
+            ])
+            np.savez(run / "patch_matches.npz", patch_scores=[[[0.2, 0.5], [0.7, 0.9]]],
+                     top_patch_indices=[[3, 2, 1]])
+            ijepa_patch_knn.main(["--heatmap", "0", "--output-dir", tmp, "--cache-dir", tmp,
+                                  "--checkpoint", "missing.pth"])
+            self.assertTrue((run / "map_0.png").read_bytes().startswith(b"\x89PNG"))
 
     def test_defaults_and_global_constraints(self):
         for module, folder, m in [(ijepa_patch_knn, "ijepa_patch_knn", 3),

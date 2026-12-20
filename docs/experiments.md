@@ -83,11 +83,24 @@ python -m experiments.ijepa_patch_knn --dataset-root "$DATA" --k 4 --m 3
 Read `f1` and `auroc` in `.coin-cache/ijepa_patch_knn/results.json`. To recreate the two [example heatmaps](../README.md#i-jepa), run the following commands after scoring.
 
 ```sh
-python -m evaluation.evaluation heatmap --index 0
-python -m evaluation.evaluation heatmap --index 85
+python -m experiments.ijepa_patch_knn --heatmap 0
+python -m experiments.ijepa_patch_knn --heatmap 85
 ```
 
 Open `map_0.png` and `map_85.png` in `.coin-cache/ijepa_patch_knn/` to see the dirt and partially erased building examples.
+
+After both kNN runs, you can [compare the two detectors](../experiments/utils/knn.py) on the same coins. The command reads the saved predictions and writes `.coin-cache/paired_comparison.csv`.
+
+```sh
+python -m experiments.utils.knn compare
+```
+
+To rebuild a kNN report from saved scores without running the encoder again, use `python -m experiments.utils.knn replay`. For example, this writes the I-JEPA report to a separate directory. The `--k` and `--m` values describe the original run.
+
+```sh
+python -m experiments.utils.knn replay --scores .coin-cache/ijepa_patch_knn/scores.csv \
+  --output-dir .coin-cache/ijepa_patch_knn/replay --method "I-JEPA patch kNN" --k 4 --m 3
+```
 
 ### 3. PatchCore
 
@@ -135,13 +148,13 @@ The original runs used Apple silicon with PyTorch 2.15.0 and torchvision 0.29.2.
 
 ### Print all eight scores together
 
-After completing the runs above, you can print your results in table order. This optional check uses [`cross_fit()` and `metrics()`](evaluation.md) on the scores your detectors just produced. It reads the four supervised scores from your probe comparison.
+After completing the runs above, you can print your results in table order. This optional check [fits cutoffs on the other four folds](evaluation.md#calibration), applies them to the saved detector scores and passes the resulting decisions to `evaluate()`. It reads the four supervised scores from the probe comparison.
 
 ```sh
 python - <<'PY'
 from coin_data.dataset import read_csv
-from evaluation.calibration import cross_fit
-from evaluation.evaluation import metrics
+from evaluation.calibration import fit_fold_thresholds
+from evaluation.evaluation import evaluate
 
 def show(name, result):
     print(f"{name:<32} {float(result['f1']):7.2%} {float(result['auroc']):7.2%}")
@@ -152,8 +165,9 @@ for run in ["resnet18_global_knn", "ijepa_patch_knn", "patchcore/no_rotation", "
     actual = [int(row["actual"]) for row in rows]
     scores = [float(row["anomaly_score"]) for row in rows]
     folds = [int(row["fold"]) for row in rows]
-    predicted, _ = cross_fit(actual, scores, folds)
-    show(run, metrics(actual, predicted, scores))
+    cutoffs = fit_fold_thresholds(actual, scores, folds)
+    predicted = [int(score >= cutoff) for score, cutoff in zip(scores, cutoffs)]
+    show(run, evaluate(actual, predicted, scores))
 
 for row in read_csv(".coin-cache/ijepa_linear_probe/comparison_40/comparison.csv"):
     show(f"Blocks {row['blocks']}, BatchNorm {row['batch_norm']}", row)

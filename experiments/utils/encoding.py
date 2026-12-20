@@ -75,6 +75,17 @@ def extract(prepared: Prepared, checkpoint, cache_dir, device, batch_size, *,
     return np.load(folder / "features.npy", mmap_mode="r"), {"settings": settings}
 
 
+def score_rows(development, index, scores):
+    """Attach labels only after the detectors have produced all scores."""
+    rows = []
+    for row, metadata, score in zip(development, index, scores, strict=True):
+        if metadata["image_id"] != row["image_id"]:
+            raise ValueError("Development IDs differ from the feature order")
+        rows.append(dict(row, anomaly_score=float(score), face=metadata["face"],
+                         rotation_ccw_degrees=metadata["rotation_ccw_degrees"]))
+    return rows
+
+
 def cached_npz(path, metadata, compute):
     """Reuse pooled features only for the same images, splits and preprocessing."""
     if path.exists():

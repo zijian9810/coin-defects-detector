@@ -10,8 +10,9 @@ import torch
 from coin_data.cache import DEFAULT_CACHE, prepare
 from coin_data.dataset import load_dataset
 from evaluation import evaluation
-from evaluation.calibration import cross_fit
+from evaluation.calibration import fit_fold_thresholds, fit_validation_threshold
 from experiments.utils import encoding
+from experiments.utils.reporting import save_report
 
 BACKBONE = "resnet18"
 LAYERS = ("layer2", "layer3")
@@ -86,13 +87,33 @@ def fit_memory_bank(model, batches, image_count, device, coreset_device):
         model.to(device).eval()
 
 
+def report_validation(rows, output, *, method="PatchCore", threshold=None, metadata=None):
+    """Save PatchCore's single-cutoff report using a supplied or fitted threshold."""
+    actual = np.array([row["actual"] for row in rows])
+    scores = np.array([row["anomaly_score"] for row in rows], dtype=float)
+    if not rows or not np.isfinite(scores).all() or not np.isin(actual, [0, 1]).all():
+        raise ValueError("Expected a binary label and a finite score for each coin")
+
+    cutoff = fit_validation_threshold(actual, scores) if threshold is None else threshold
+    if not np.isfinite(cutoff):
+        raise ValueError("Expected a finite cutoff")
+    decisions = [dict(row, predicted=int(score >= cutoff)) for row, score in zip(rows, scores, strict=True)]
+    details = dict(metadata or {})
+    details.update(threshold=float(cutoff), decision_rule="anomaly_score >= threshold",
+                   threshold_selection="best_f1_on_validation" if threshold is None else "user_supplied",
+                   validation_count=len(rows), validation_good=int((actual == 0).sum()),
+                   validation_defective=int(actual.sum()))
+    return save_report(decisions, output, method=method, metadata=details)
+
+
 def five_fold_metrics(scored):
-    """Calibrate each fold on the other four, as in the kNN experiments."""
+    """Apply each fold's held-out cutoff for the README comparison."""
     actual = [row["actual"] for row in scored]
-    scores = [row["anomaly_score"] for row in scored]
+    scores = np.array([row["anomaly_score"] for row in scored], dtype=float)
     folds = [row["fold"] for row in scored]
-    predicted, _ = cross_fit(actual, scores, folds)
-    return evaluation.metrics(actual, predicted, scores)
+    cutoffs = fit_fold_thresholds(actual, scores, folds)
+    predicted = (scores >= cutoffs).astype(int)
+    return evaluation.evaluate(actual, predicted, scores)
 
 
 def main(argv=None):
@@ -127,10 +148,10 @@ def main(argv=None):
 
     validation_batches = patchcore_batches(model, prepared.images[n:], device, args.batch_size)
     scores = torch.cat([batch.reshape(-1) for batch, _ in validation_batches])
-    scored = evaluation.score_rows(validation, prepared.index[n:], scores)
-    result = evaluation.evaluate(
+    scored = encoding.score_rows(validation, prepared.index[n:], scores)
+    result = report_validation(
         scored, output, method="PatchCore (no rotation)" if args.no_rotation else "PatchCore",
-        protocol="validation", threshold=args.threshold,
+        threshold=args.threshold,
         metadata=dict(
             train_count=n, seed=args.seed, backbone=BACKBONE, layers=list(LAYERS),
             image_size=IMAGE_SIZE, coreset_sampling_ratio=CORESET_RATIO,
