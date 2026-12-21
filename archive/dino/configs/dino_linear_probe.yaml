@@ -1,6 +1,6 @@
 # DINO linear-probe configuration.
-# dino_preprocess_coins.py reads only `manifest`. dino_linear_probe.py reads everything;
-# dino_evaluate_voting.py reads `seed`, `smoke_coins` and `epochs`.
+# preprocess_coins.py reads only `manifest`. run_linear_probe.py reads everything;
+# evaluate_voting.py reads `seed`, `smoke_coins` and `epochs`.
 checkpoint: pretrained/dino_vitbase16_pretrain.pth
 manifest: processed_data/supervised_5fold.csv
 device: cpu

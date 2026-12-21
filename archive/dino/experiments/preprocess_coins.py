@@ -12,7 +12,8 @@ import yaml
 from PIL import Image
 from scipy.ndimage import binary_fill_holes, gaussian_filter, label, map_coordinates
 
-ROOT = Path(__file__).resolve().parents[1]
+ARCHIVE = Path(__file__).resolve().parents[1]
+ROOT = ARCHIVE.parent.parent
 VERSION = "aligned-gray-union-v1"
 # Fixed references define this preprocessing method, rather than training settings.
 REFERENCE_COINS = (
@@ -97,8 +98,8 @@ def difference_image(aligned, mean):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset-root", type=Path, default=ROOT)
-    parser.add_argument("--config", type=Path, default=ROOT / "configs/dino_linear_probe.yaml")
-    parser.add_argument("--output-dir", type=Path, default=ROOT / ".coin-cache/dino_voting/data/preprocessed")
+    parser.add_argument("--config", type=Path, default=ARCHIVE / "configs/dino_linear_probe.yaml")
+    parser.add_argument("--output-dir", type=Path, default=ARCHIVE / "data/preprocessed")
     parser.add_argument("--workers", type=int, default=4)
     args = parser.parse_args(argv)
     config = yaml.safe_load(args.config.read_text(encoding="utf-8"))

@@ -5,13 +5,12 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from threadpoolctl import threadpool_limits
 
 from coin_data.cache import DEFAULT_CACHE, prepare
 from coin_data.dataset import load_dataset
 from evaluation.evaluation import report_knn
 from experiments.utils import encoding
-from experiments.utils.knn import cosine_knn, face_groups
+from experiments.utils.knn import score_patches
 
 CHECKPOINT = "IN1K-vit.h.14-300e.pth.tar"
 GRID_SIZE = 16
@@ -45,51 +44,11 @@ def patch_features(prepared, checkpoint, cache_dir, device, batch_size):
 
 
 def score(features, faces, n_reference, *, masks, output_dir, k=4, m=3):
-    """Compare matching patches, then average each coin's m highest anomaly scores."""
-    patches = SHAPE[0]
-    if not 1 <= m <= patches:
-        raise ValueError(f"m must be between 1 and {patches}")
-
-    # A patch counts if even one of its 14 × 14 pixels is inside the coin.
-    tiles = masks.reshape(len(faces), GRID_SIZE, PATCH_SIZE, GRID_SIZE, PATCH_SIZE)
-    visible = tiles.any(axis=(2, 4)).reshape(len(faces), patches)
-    reference, development = features[:n_reference], features[n_reference:]
-    ref_visible, dev_visible = visible[:n_reference], visible[n_reference:]
-
-    # Keep unscored patches as NaN and missing neighbor indices as -1.
-    shape = (len(development), patches, k)
-    distances = np.full(shape, np.nan)
-    neighbors = np.full(shape, -1, dtype=np.int32)
-    with threadpool_limits(limits=5, user_api="blas"):
-        for refs, queries in face_groups(features, faces, n_reference, k, SHAPE):
-            for position in range(patches):
-                bank = refs[ref_visible[refs, position]]
-                coins = queries[dev_visible[queries, position]]
-                if len(bank) < k or len(coins) == 0:
-                    continue
-
-                matches, indices = cosine_knn(reference[bank, position], development[coins, position], k)
-                distances[coins, position] = matches
-                neighbors[coins, position] = bank[indices]
-
-    patch_scores = distances.mean(axis=2)
-    missing = np.flatnonzero(np.isfinite(patch_scores).sum(axis=1) < m)
-    if len(missing):
-        raise ValueError(f"Fewer than {m} valid patches for development rows {missing.tolist()}")
-
-    # Descending score, with missing patches last and ties in patch order.
-    top = np.argsort(-patch_scores, axis=1, kind="stable")[:, :m]
-    scores = np.take_along_axis(patch_scores, top, axis=1).mean(axis=1)
-
-    grid = (len(development), GRID_SIZE, GRID_SIZE)
-    np.savez_compressed(
-        output_dir / "patch_matches.npz",
-        patch_scores=patch_scores.reshape(grid),
-        reference_indices=neighbors.reshape(*grid, k),
-        cosine_distances=distances.reshape(*grid, k),
-        top_patch_indices=top,
+    """Match the 16 × 16 grid of I-JEPA patches."""
+    return score_patches(
+        features, faces, n_reference, grid_size=GRID_SIZE, patch_size=PATCH_SIZE,
+        feature_shape=SHAPE, masks=masks, output_dir=output_dir, k=k, m=m,
     )
-    return scores
 
 
 def parse_args(argv=None):
@@ -105,8 +64,8 @@ def parse_args(argv=None):
     args = parser.parse_args(argv)
     if args.k < 1 or args.batch_size < 1:
         parser.error("k and batch size must be positive")
-    if not 1 <= args.m <= 256:
-        parser.error("m must be between 1 and 256")
+    if not 1 <= args.m <= SHAPE[0]:
+        parser.error(f"m must be between 1 and {SHAPE[0]}")
     return args
 
 

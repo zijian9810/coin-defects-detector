@@ -68,17 +68,21 @@ def _build(folder, ids, paths, n_reference, templates, size, workers):
         return dict(image_id=ids[i], face=face, rotation_ccw_degrees=angle,
                     alignment_score=alignment_score)
 
-    # map preserves the input order even when photos finish at different times.
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        index = list(pool.map(process, range(len(ids))))
+    try:
+        # map preserves the input order even when photos finish at different times.
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            index = list(pool.map(process, range(len(ids))))
 
-    # Reject identical model inputs even if the original file formats differ.
-    if n_reference:
-        development = {image.tobytes() for image in images[n_reference:]}
-        if any(image.tobytes() in development for image in images[:n_reference]):
-            raise ValueError("Identical image in reference and development sets")
-    images.flush()
-    masks.flush()
+        # Reject identical model inputs even if the original file formats differ.
+        if n_reference:
+            development = {image.tobytes() for image in images[n_reference:]}
+            if any(image.tobytes() in development for image in images[:n_reference]):
+                raise ValueError("Identical image in reference and development sets")
+        images.flush()
+        masks.flush()
+    finally:
+        # On Windows an exception traceback can keep temporary files locked.
+        del images, masks
     (folder / "index.json").write_text(json.dumps(index, indent=2))
 
 

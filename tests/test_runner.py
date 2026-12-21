@@ -33,15 +33,17 @@ class RunnerTests(unittest.TestCase):
             photo.save(path)
             prepared = prepare(path.parent, [], [{"image_id": path.name}], path.parent,
                                orientation="original", size=patchcore.IMAGE_SIZE)
-            batches = patchcore.patchcore_batches(torch.nn.Identity(), prepared.images, "cpu", 1)
-            images, count = next(batches)
+            # Release the memory-mapped inputs before Windows removes the cache.
+            (images, count), = patchcore.patchcore_batches(torch.nn.Identity(), prepared.images, "cpu", 1)
+            info = prepared.index[0]
+            del prepared
 
         mean, std = patchcore.encoding.IMAGENET_NORMALIZATION
         rgb = images[0].permute(1, 2, 0).numpy() * std + mean
         np.testing.assert_array_equal(np.rint(rgb * 255), original_rgb(photo, size=(128, 128)))
         self.assertEqual(count, 1)
-        self.assertIsNone(prepared.index[0]["face"])
-        self.assertEqual(prepared.index[0]["rotation_ccw_degrees"], 0.0)
+        self.assertIsNone(info["face"])
+        self.assertEqual(info["rotation_ccw_degrees"], 0.0)
 
     def test_patchcore_reports_held_out_f1(self):
         rows = [dict(fold=i, actual=y, anomaly_score=score)
@@ -101,6 +103,7 @@ class RunnerTests(unittest.TestCase):
             with patch.object(probe, "pooled_features", return_value=features) as encode:
                 probe.load_probe_data(probe.ENCODER, args)
                 np.testing.assert_array_equal(encode.call_args.args[0], expected)
+                encode.reset_mock()  # The call arguments hold a memory-mapped image array.
             with patch.object(probe, "prepare", side_effect=AssertionError):
                 data = probe.load_probe_data(probe.ENCODER, args)
                 np.testing.assert_array_equal(data[-1], features)
@@ -213,6 +216,7 @@ class RunnerTests(unittest.TestCase):
                 checkpoint.write_bytes(b"replacement weights")
                 resnet18_global_knn.global_features(*args)
                 self.assertEqual(load.call_count, 2)
+                del z
 
     def test_resnet_whole_image(self):
         # Build a small local checkpoint in memory with the standard classifier.
@@ -245,6 +249,7 @@ class RunnerTests(unittest.TestCase):
             inputs = torch.from_numpy(images).permute(0, 3, 1, 2).float() / 127.5 - 1
             expected = torch.nn.functional.normalize(model(inputs), dim=-1)
             np.testing.assert_allclose(features, expected.numpy(), rtol=1e-4, atol=1e-5)
+            del features
 
 
 if __name__ == "__main__":
