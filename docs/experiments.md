@@ -116,27 +116,21 @@ python -m experiments.ijepa_linear_probe --dataset-root "$DATA" --compare --epoc
 
 `--compare` trains all four combinations of encoder blocks and BatchNorm. They use the same learning rate (0.01), batch size (32) and seed (42). In `.coin-cache/ijepa_linear_probe/comparison_40/comparison.csv`, `blocks=32` means the final block and `blocks=29-32` means the last four blocks. The `batch_norm` column identifies the two variants of each.
 
-## DINO and I-JEPA
+## DINOv1
 
-The [executed DINO notebook](../DINO/results/run_experiment.ipynb) compares the two encoders on the same 880 development images. To rerun it, install `ipykernel` and `pandas` alongside the repository requirements. Set the data and checkpoint paths in the first cell, or place the dataset folders at the repository root and the [DINOv1 ViT-B/16 weights](https://dl.fbaipublicfiles.com/dino/dino_vitbase16_pretrain/dino_vitbase16_pretrain.pth) at `DINO/pretrained/dino_vitbase16_pretrain.pth`. The notebook calls the same Python functions as these commands.
+The [executed notebook](../DINO/results/run_experiment.ipynb) runs four supervised linear probes and patch kNN on the 880 development images. Install the root requirements plus `ipykernel` and `pandas`. Put the [DINOv1 ViT-B/16 weights](https://dl.fbaipublicfiles.com/dino/dino_vitbase16_pretrain/dino_vitbase16_pretrain.pth) at `DINO/pretrained/dino_vitbase16_pretrain.pth` and the two dataset folders at the repository root, or set the paths in the first cell.
+
+The two experiments also run from the repository root with the following commands.
 
 ```sh
 python -m DINO.experiments.dino_linear_probe --dataset-root "$DATA" --compare
 python -m DINO.experiments.dino_patch_knn --dataset-root "$DATA" --device cpu
-python -m DINO.experiments.compare_encoders
 ```
 
-Both DINO commands accept `--checkpoint PATH` and `--cache-dir PATH`. With the default cache, the linear reports go to `.coin-cache/dino_linear_probe/comparison_40/` and patch reports to `.coin-cache/dino_patch_knn/`. Four probes share a single feature pass over unrotated images. The patch experiment uses the same aligned input cache as I-JEPA. The two encoders have different patch resolutions and model sizes, so their scores compare complete encoders.
+- **Linear probes.** `--compare` runs all four DINO heads on the same unrotated features. Use block 12 alone (768 features) or blocks 9–12 together (3,072 features), each with or without BatchNorm. Results go to `.coin-cache/dino_linear_probe/comparison_40/`.
+- **Patch kNN.** On a 14 × 14 grid, each valid patch is matched to four aligned, same-face reference patches at the same position. The three highest patch scores determine the image score. Results go to `.coin-cache/dino_patch_knn/`.
 
-| Setting | DINOv1 ViT-B/16 | I-JEPA ViT-H/14 |
-|---|---|---|
-| Final block | 12, 768 features | 32, 1,280 features |
-| Last four blocks | 9–12, 3,072 features | 29–32, 5,120 features |
-| Grid | 14 × 14 | 16 × 16 |
-| Matched references per patch | 4 | 4 |
-| Highest patch scores averaged | 3 | 3 |
-
-For DINO the comparison checks each image ID, label, category and fold, then recomputes decisions from the saved logits and distances. By default it uses aggregate I-JEPA scores. For reproducibility, [the I-JEPA reference table](../DINO/configs/ijepa_reference.csv) contains the [published probe results](https://github.com/zijian9810/coin-defects-detector/blob/860d23a20e39716342ac147d5a09d1b149c6fd1f/results/ijepa_linear_probe/comparison.csv) and [patch results](https://github.com/zijian9810/coin-defects-detector/blob/860d23a20e39716342ac147d5a09d1b149c6fd1f/results/ijepa_patch_knn/results.json). Use `--ijepa-cache-dir .coin-cache` after running the four I-JEPA probes and patch kNN to validate I-JEPA predictions in the same way. The CSV records the source and the DINO minus I-JEPA differences in percentage points.
+Both commands accept `--checkpoint PATH` and `--cache-dir PATH`. The notebook checks the development split and the decisions reconstructed from saved scores before exporting [pooled metrics](../DINO/results/pooled_metrics.csv) and [per-fold metrics](../DINO/results/fold_metrics.csv).
 
 For a separate input normalization check, pass `--normalization imagenet` to the two DINO experiments. This retains the black mask, changes the channel statistics and writes separate reports with an `_imagenet` suffix. The [archived experiment](../DINO/archive/README.md) used different inputs and a different BatchNorm protocol.
 

@@ -21,7 +21,7 @@ We evaluated four methods using five-fold cross-validation on all 880 developmen
 
 [Reproduce all four experiments](docs/experiments.md) from the public photographs and compare your scores with the tables below.
 
-The [DINOv1 comparison](DINO/results/run_experiment.ipynb) repeats the four linear probes and patch kNN with a frozen ViT-B/16 encoder. See the [paired scores](DINO/results/encoder_comparison.csv), [run instructions](docs/experiments.md#dino-and-i-jepa) and [archived two-view voting experiment](DINO/archive/README.md).
+The [DINOv1 notebook](DINO/results/run_experiment.ipynb) evaluates four linear probes and patch kNN with a frozen ViT-B/16 encoder. See the [pooled metrics](DINO/results/pooled_metrics.csv), [five-fold results](DINO/results/fold_metrics.csv), [run instructions](docs/experiments.md#dinov1) and [archived voting experiment](DINO/archive/README.md).
 
 ### Unsupervised anomaly detection
 

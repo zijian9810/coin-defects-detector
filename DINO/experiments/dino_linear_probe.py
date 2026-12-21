@@ -1,4 +1,4 @@
-"""Train the I-JEPA comparison heads on frozen DINOv1 ViT-B/16 features."""
+"""Train four linear probes on frozen DINOv1 ViT-B/16 features."""
 import argparse
 import json
 from pathlib import Path
@@ -73,7 +73,7 @@ def parse_args(argv=None):
     parser.add_argument("--batch-size", type=int, default=4,
                         help="Encoder batch size. The linear heads always train in batches of 32.")
     parser.add_argument("--normalization", choices=encoding.NORMALIZATIONS, default="shared",
-                        help="Use shared (I-JEPA) or imagenet (original DINO) input statistics.")
+                        help="Use mean and standard deviation 0.5 per channel (default) or ImageNet statistics.")
     args = parser.parse_args(argv)
     if args.epochs < 1 or args.batch_size < 1:
         parser.error("--epochs and --batch-size must be positive")

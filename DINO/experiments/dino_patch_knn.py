@@ -50,7 +50,7 @@ def parse_args(argv=None):
     parser.add_argument("--device", choices=["auto", "cpu", "mps", "cuda"], default="auto")
     parser.add_argument("--batch-size", type=int, default=12)
     parser.add_argument("--normalization", choices=encoding.NORMALIZATIONS, default="shared",
-                        help="Use the I-JEPA channel statistics (default) or DINO's ImageNet statistics")
+                        help="Use mean and standard deviation 0.5 per channel (default) or ImageNet statistics.")
     parser.add_argument("--k", type=int, default=4, help="Same-face good neighbors")
     parser.add_argument("--m", type=int, default=3, help="Number of top patch scores to average")
     args = parser.parse_args(argv)

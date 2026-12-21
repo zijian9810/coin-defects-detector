@@ -34,16 +34,18 @@ The 880 final test images stay outside both lists. To inspect the development sp
 
 For **one photograph**, use `original_rgb(photo)` to keep its orientation or `prepare_rgb(photo, templates)` to align it. Both functions in [`preprocess.py`](../coin_data/preprocess.py) resize the image and set every pixel outside the rim to pure black. Dark marks inside the rim remain visible. Neither function caches its output.
 
-For **a set of photographs**, all four experiments use [`prepare()`](../coin_data/cache.py). It resizes each source photograph directly to the requested size and caches the RGB pixels, masks and alignment details.
+For **a set of photographs**, the experiments use [`prepare()`](../coin_data/cache.py). It resizes each source photograph directly to the requested size and caches the RGB pixels, masks and alignment details.
 
 | Experiment | Orientation | Image size | Images |
 |---|---|---|---|
 | ResNet-18 whole-coin kNN | Aligned | 224 × 224 | Reference and development |
-| I-JEPA and DINO patch kNN | Aligned | 224 × 224 | Reference and development |
+| I-JEPA patch kNN | Aligned | 224 × 224 | Reference and development |
 | PatchCore | Original or aligned | 128 × 128 | Reference and development |
-| I-JEPA and DINO linear probes | Original | 224 × 224 | Development only |
+| I-JEPA linear probe | Original | 224 × 224 | Development only |
+| DINO patch kNN | Aligned | 224 × 224 | Reference and development |
+| DINO linear probes | Original | 224 × 224 | Development only |
 
-Before encoding, [`encoding.py`](../experiments/utils/encoding.py) scales pixels to the range 0–1. PatchCore uses the ImageNet channel means and standard deviations. The other experiments use 0.5 for both values in each channel. DINO can also use ImageNet statistics in a [separate run](experiments.md#dino-and-i-jepa).
+Before encoding, [`encoding.py`](../experiments/utils/encoding.py) scales pixels to the range 0–1. PatchCore uses the ImageNet channel means and standard deviations. The other experiments use 0.5 for both values in each channel. DINO can also use ImageNet statistics in a [separate run](experiments.md#dinov1).
 
 ## Prepare one coin
 
