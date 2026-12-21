@@ -22,8 +22,8 @@ from evaluate_voting import locations, summarize
 from preprocess_coins import image_id, read_csv
 
 
-DINO_DIR = Path(__file__).resolve().parents[1]
-ROOT = DINO_DIR.parent
+ARCHIVE = Path(__file__).resolve().parents[1]
+ROOT = ARCHIVE.parent.parent
 
 
 @contextlib.contextmanager
@@ -256,7 +256,7 @@ def run_grid(config, args, grid):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--config', type=Path, default=DINO_DIR / 'configs/dino_linear_probe.yaml')
+    parser.add_argument('--config', type=Path, default=ARCHIVE / 'configs/dino_linear_probe.yaml')
     parser.add_argument('--grid-search', action='store_true',
                         help='Run the four-head SGD sweep over the configured grid (--epochs is ignored)')
     parser.add_argument('--variant', choices=['original', 'transformed'], default='original')

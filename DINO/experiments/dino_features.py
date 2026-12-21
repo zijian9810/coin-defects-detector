@@ -1,90 +1,59 @@
-"""Extract pooled DINOv1 ViT-B/16 block outputs from full coin photographs."""
+"""Frozen DINOv1 ViT-B/16 features for linear probes and patch retrieval."""
 import sys
 from pathlib import Path
 
 import torch
-from PIL import Image, ImageOps
-from torchvision.transforms import Compose, InterpolationMode, Normalize, Resize, ToTensor
-
+from torch import nn
 
 DINO_DIR = Path(__file__).resolve().parents[1]
 DEFAULT_CHECKPOINT = DINO_DIR / "pretrained" / "dino_vitbase16_pretrain.pth"
-
-# Meta's DINO modules import each other from the source directory.
-upstream = DINO_DIR / "vendor" / "dino"
-sys.path.insert(0, str(upstream))
-from vision_transformer import vit_base
-
-
-def _resolve_device(device):
-    
-    if device != "auto":
-        selected = torch.device(device)
-
-        if selected.type == "cuda" and not torch.cuda.is_available():
-            raise RuntimeError(f"Requested device '{selected}', but CUDA is unavailable.")
-
-        if selected.type == "mps" and not torch.backends.mps.is_available():
-            raise RuntimeError(f"Requested device '{selected}', but MPS is unavailable.")
-
-        return selected
-
-    if torch.cuda.is_available():
-        return torch.device("cuda")
-    if torch.backends.mps.is_available():
-        return torch.device("mps")
-    return torch.device("cpu")
+UPSTREAM = DINO_DIR / "vendor" / "dino"
+PATCH_SIZE = 16
+GRID_SIZE = 224 // PATCH_SIZE
+EMBED_DIM = 768
 
 
-def _load_encoder(checkpoint_path):
-    """Load Meta's pretrained DINOv1 ViT-B/16 backbone weights."""
-    model = vit_base(patch_size=16)
-    weights = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
+def load_encoder(checkpoint, device):
+    """Load the published ViT-B/16 weights without a classification head."""
+    # Meta's vision_transformer imports utils from the same source directory.
+    if str(UPSTREAM) not in sys.path:
+        sys.path.insert(0, str(UPSTREAM))
+    from DINO.vendor.dino.vision_transformer import vit_base
+
+    model = vit_base(patch_size=PATCH_SIZE)
+    weights = torch.load(checkpoint, map_location="cpu", weights_only=True)
     model.load_state_dict(weights, strict=True)
-    model.eval()
-    model.requires_grad_(False)
-    return model
-
-
-def _pool_last_four(model, images):
-    """Average the 196 patch tokens in each of blocks 9 through 12."""
-    tokens = model.prepare_tokens(images)
-    pooled = []
-    for layer_number, block in enumerate(model.blocks, start=1):
-        tokens = block(tokens)
-        if layer_number == 12:
-            tokens = model.norm(tokens)  
-        if layer_number >= 9:
-            patches = tokens[:, 1:]  # Token 0 is the whole-image CLS token.
-            pooled.append(patches.mean(dim=1, dtype=torch.float32))
-    return torch.stack(pooled, dim=1)
+    return model.eval().requires_grad_(False).to(device=device, dtype=torch.float32)
 
 
 @torch.no_grad()
-def extract_features(image_paths, checkpoint_path=DEFAULT_CHECKPOINT, *, batch_size=4, device="auto"):
-    """Return CPU float32 features [N, 4, 768] in input order and block order 9–12."""
-    if batch_size < 1:
-        raise ValueError("batch_size must be positive")
-    image_paths = list(image_paths)
-    if not image_paths:
-        return torch.empty((0, 4, 768), dtype=torch.float32, device="cpu")
+def pool_last_four(model, images):
+    """Return [B, 4, 768] by averaging the 196 patches of each block separately."""
+    tokens = model.prepare_tokens(images)
+    pooled = []
+    for layer, block in enumerate(model.blocks, start=1):
+        tokens = block(tokens)
+        if layer == 12:
+            # As in the original DINO probe, only the final block uses LayerNorm.
+            tokens = model.norm(tokens)
+        if layer >= 9:
+            pooled.append(tokens[:, 1:].mean(dim=1, dtype=torch.float32))  # Skip CLS.
+    return torch.stack(pooled, dim=1)
 
-    device = _resolve_device(device)
-    dtype = torch.float32 if device.type == "cpu" else torch.float16
-    preprocess = Compose([
-        Resize((224, 224), interpolation=InterpolationMode.BILINEAR),
-        ToTensor(),
-        Normalize(mean=(0.485, 0.456, 0.406), std=(0.229, 0.224, 0.225)),
-    ])
-    model = _load_encoder(checkpoint_path).to(device=device, dtype=dtype)
 
-    features = []
-    for start in range(0, len(image_paths), batch_size):
-        images = []
-        for path in image_paths[start:start + batch_size]:
-            with Image.open(path) as image:
-                rgb_image = ImageOps.exif_transpose(image).convert("RGB")
-                images.append(preprocess(rgb_image))
-        pixels = torch.stack(images).to(device=device, dtype=dtype)
-        features.append(_pool_last_four(model, pixels).cpu())
-    return torch.cat(features)
+class PatchEncoder(nn.Module):
+    """Keep all final-block patches in raster order for same-position kNN."""
+
+    def __init__(self, encoder):
+        super().__init__()
+        self.encoder = encoder
+
+    @torch.no_grad()
+    def forward(self, images):
+        # The regular DINO forward returns only CLS. This API includes final LayerNorm.
+        tokens = self.encoder.get_intermediate_layers(images, n=1)[0]
+        return tokens[:, 1:, :]  # [B, 196, 768]. encoding.encode applies L2 normalization.
+
+
+def load_patch_encoder(checkpoint, device):
+    return PatchEncoder(load_encoder(checkpoint, device)).eval()

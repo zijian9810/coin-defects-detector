@@ -39,11 +39,11 @@ For **a set of photographs**, all four experiments use [`prepare()`](../coin_dat
 | Experiment | Orientation | Image size | Images |
 |---|---|---|---|
 | ResNet-18 whole-coin kNN | Aligned | 224 × 224 | Reference and development |
-| I-JEPA patch kNN | Aligned | 224 × 224 | Reference and development |
+| I-JEPA and DINO patch kNN | Aligned | 224 × 224 | Reference and development |
 | PatchCore | Original or aligned | 128 × 128 | Reference and development |
-| I-JEPA linear probe | Original | 224 × 224 | Development only |
+| I-JEPA and DINO linear probes | Original | 224 × 224 | Development only |
 
-Before encoding, [`encoding.py`](../experiments/utils/encoding.py) scales pixels to the range 0–1. PatchCore uses the ImageNet channel means and standard deviations. The other three experiments use 0.5 for both values in each channel.
+Before encoding, [`encoding.py`](../experiments/utils/encoding.py) scales pixels to the range 0–1. PatchCore uses the ImageNet channel means and standard deviations. The other experiments use 0.5 for both values in each channel. DINO can also use ImageNet statistics in a [separate run](experiments.md#dino-and-i-jepa).
 
 ## Prepare one coin
 

@@ -21,6 +21,8 @@ We evaluated four methods using five-fold cross-validation on all 880 developmen
 
 [Reproduce all four experiments](docs/experiments.md) from the public photographs and compare your scores with the tables below.
 
+The [DINOv1 comparison](DINO/results/run_experiment.ipynb) repeats the four linear probes and patch kNN with a frozen ViT-B/16 encoder. See the [paired scores](DINO/results/encoder_comparison.csv), [run instructions](docs/experiments.md#dino-and-i-jepa) and [archived two-view voting experiment](DINO/archive/README.md).
+
 ### Unsupervised anomaly detection
 
 These methods learn what a normal coin looks like from 4,243 good reference images. For each held-out fold, they use labels from the other four folds to [choose the threshold that maximizes F1](docs/evaluation.md#calibration). AUROC uses the raw anomaly scores.
