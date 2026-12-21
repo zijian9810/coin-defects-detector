@@ -10,9 +10,8 @@ from torchvision.models import resnet18
 
 from coin_data.cache import DEFAULT_CACHE, prepare
 from coin_data.dataset import load_dataset
-from evaluation.evaluation import report_knn
 from experiments.utils import encoding
-from experiments.utils.knn import cosine_knn, face_groups
+from experiments.utils.knn import cosine_knn, face_groups, report_knn
 
 CHECKPOINT = "resnet18_a1_0-d63eafa0.pth"
 SHAPE = (512,)
@@ -82,10 +81,8 @@ def main(argv=None):
     scores = score(
         features, faces, len(reference), output_dir=args.output_dir, k=args.k,
     )
-    return report_knn(
-        development, prepared, scores, info, args.output_dir,
-        method=KNN_METHOD, k=args.k,
-    )
+    rows = encoding.score_rows(development, prepared.index[len(reference):], scores)
+    return report_knn(rows, prepared, info, args.output_dir, method=KNN_METHOD, k=args.k)
 
 
 if __name__ == "__main__":

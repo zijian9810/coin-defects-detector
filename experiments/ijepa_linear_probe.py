@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from matplotlib.figure import Figure
 from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 
@@ -15,6 +16,7 @@ from coin_data.dataset import image_id, read_csv, write_csv
 from coin_data.preprocess import MASKED_RGB_VERSION
 from evaluation import evaluation
 from experiments.utils import encoding
+from experiments.utils.reporting import save_report
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -182,6 +184,11 @@ def out_of_fold_logits(features, labels, folds, *, batch_norm=True, **settings):
     return logits
 
 
+def probe_predictions(logits):
+    """The fixed probe and its optional grid search both use a strict zero cutoff."""
+    return (np.asarray(logits) > 0).astype(int)
+
+
 def evaluate_probes(last_features, last4_features, labels, folds, *, layer=32, **settings):
     """Compare one block and four blocks, each with and without BatchNorm."""
     matrices = {}
@@ -189,13 +196,42 @@ def evaluate_probes(last_features, last4_features, labels, folds, *, layer=32, *
         for batch_norm in (False, True):
             logits = out_of_fold_logits(features, labels, folds, batch_norm=batch_norm, **settings)
             key = name + "_bn" if batch_norm else name
-            matrices[key] = evaluation.confusion_counts(labels, evaluation.probe_predictions(logits))
+            matrices[key] = evaluation.confusion_counts(labels, probe_predictions(logits))
     return matrices
 
 
 def probe_name(last_four, batch_norm):
     blocks = "last4" if last_four else "layer32"
     return blocks + ("_bn" if batch_norm else "")
+
+
+def report_probe(rows, output, *, metadata=None):
+    """Classify held-out logits and retain the per-fold and per-category probe counts."""
+    predicted = probe_predictions([row["logit"] for row in rows])
+    actual = np.array([row["actual"] for row in rows])
+    folds = np.array([row["fold"] for row in rows])
+    if set(folds) != set(range(5)):
+        raise ValueError("Expected folds 0 through 4")
+    categories = np.array([row["category"] for row in rows])
+    errors = actual != predicted
+
+    per_fold = {}
+    for fold in range(5):
+        held = folds == fold
+        per_fold[str(fold)] = evaluation.confusion_counts(actual[held], predicted[held]).tolist()
+    per_category = {}
+    for category in np.unique(categories):
+        subset = categories == category
+        per_category[category] = dict(total=int(subset.sum()), misclassified=int(errors[subset].sum()))
+
+    details = dict(metadata or {})
+    details.update(decision_rule="logit > 0", threshold=0.0, threshold_selection="fixed_zero",
+                   total=len(rows), errors=int(errors.sum()), matrix_axes="rows=actual, columns=predicted",
+                   per_fold=per_fold, per_category=per_category)
+    decisions = [dict(row, predicted=int(y)) for row, y in zip(rows, predicted, strict=True)]
+    fold_details = {fold: dict(threshold=0.0, calibration_n=0) for fold in range(5)}
+    return save_report(decisions, output, method="I-JEPA linear probe · Masked RGB",
+                       score_column="logit", metadata=details, fold_details=fold_details)
 
 
 def fixed_probe(data, output, epochs=EPOCHS, *, last_four=True, batch_norm=True, config=ENCODER):
@@ -212,8 +248,7 @@ def fixed_probe(data, output, epochs=EPOCHS, *, last_four=True, batch_norm=True,
         for identity, row, fold, label, logit in zip(ids, rows, folds, labels, logits, strict=True)
     ]
     run = dict(epochs=epochs, variant="original", preprocessing_version=MASKED_RGB_VERSION)
-    result = evaluation.evaluate(scored, output, method="I-JEPA linear probe · Masked RGB",
-                                 protocol="logit", metadata=run)
+    result = report_probe(scored, output, metadata=run)
     metadata = dict(
         **run, **SGD, **config, learning_rate=LEARNING_RATE, mode=f"fixed_{name}",
         output_dir=output.as_posix(),
@@ -240,6 +275,31 @@ def compare_probes(data, output, epochs=EPOCHS, config=ENCODER):
     return summary
 
 
+def save_probe_grid(matrices, settings, output_path, *, layer):
+    """Compare the four I-JEPA classifiers on a common color scale."""
+
+    figure = Figure(figsize=(9, 8), layout="constrained")
+    axes = figure.subplots(2, 2)
+    panels = [
+        (f"layer{layer}", f"Layer {layer} · Linear"),
+        ("last4", "Last four layers · Linear"),
+        (f"layer{layer}_bn", f"Layer {layer} · BatchNorm + Linear"),
+        ("last4_bn", "Last four layers · BatchNorm + Linear"),
+    ]
+    largest_count = max(counts.max() for counts in matrices.values())
+    for ax, (name, title) in zip(axes.flat, panels):
+        counts = matrices[name]
+        accuracy = counts.trace() / counts.sum()
+        evaluation.draw_matrix(ax, counts, labels=("Good", "Defective"), maximum=largest_count)
+        learning_rate, epochs = settings[name]
+        ax.set_title(f"{title}\nLearning rate {learning_rate}, {epochs} epochs\n"
+                     f"Validation accuracy {accuracy:.1%} ({counts.trace()}/{counts.sum()})")
+
+    output_path = Path(output_path)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(output_path, dpi=180)
+
+
 def run_grid(data, output, *, layer=32):
     """Keep the first setting with the highest accuracy for each head."""
     _, _, labels, folds, features = data
@@ -257,7 +317,7 @@ def run_grid(data, output, *, layer=32):
                     if name not in best_matrices or cm.trace() > best_matrices[name].trace():
                         best_matrices[name] = cm
                         best_settings[name] = (rate, epochs)
-    evaluation.save_probe_grid(
+    save_probe_grid(
         best_matrices, best_settings, output / "confusion_matrices.png", layer=layer,
     )
     result = dict(trials=trials, best_settings=best_settings,

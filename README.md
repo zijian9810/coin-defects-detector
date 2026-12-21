@@ -124,13 +124,13 @@ python -m experiments.ijepa_linear_probe --dataset-root "$DATA" --compare
 
 All four experiments use [`prepare()`](docs/data.md#load-and-cache-images) to cache images at the required size and orientation. The two kNN detectors share the same aligned inputs. Allow about 8 GB for the kNN cache.
 
-Each run saves predictions, metrics and a confusion matrix under `.coin-cache/<experiment>/`. Use `--output-dir` to keep a report outside the cache. Keep the full dataset, weights and caches out of Git.
+Each experiment turns scores into predictions before [evaluation](docs/evaluation.md). The [report writer](experiments/utils/reporting.py) saves predictions, metrics and a confusion matrix under `.coin-cache/<experiment>/`. Use `--output-dir` to keep a report outside the cache. Keep the full dataset, weights and caches out of Git.
 
 For PatchCore, the saved report uses a single validation threshold. With the default settings, the script also prints the five-fold F1 and AUROC reported above.
 
 ```sh
 # After both kNN runs, compare their errors and reproduce the two I-JEPA heatmaps.
-python -m evaluation.evaluation compare
-python -m evaluation.evaluation heatmap --index 0   # Dirt on the surface
-python -m evaluation.evaluation heatmap --index 85  # Partially erased building
+python -m experiments.utils.knn compare
+python -m experiments.ijepa_patch_knn --heatmap 0   # Dirt on the surface
+python -m experiments.ijepa_patch_knn --heatmap 85  # Partially erased building
 ```

@@ -47,6 +47,26 @@ def development_rows(manifest=MANIFEST):
     return development
 
 
+def match_manifest(rows):
+    """Use the published labels and folds, keeping the detector's image order."""
+    remaining = {row["image_id"]: row for row in development_rows()}
+    matched = []
+    for row in rows:
+        name = image_id(row["image_id"])
+        coin = remaining.pop(name, None)
+        if coin is None:
+            raise ValueError(f"Duplicate or unknown image: {name}")
+        for field in ("actual", "fold", "category"):
+            if str(row[field]) != str(coin[field]):
+                raise ValueError(f"Incorrect {field} for {name}")
+        record = row.copy()
+        record.update(coin)
+        matched.append(record)
+    if remaining:
+        raise ValueError(f"Missing {len(remaining)} development scores")
+    return matched
+
+
 def ordered_ids(reference: list[str], development: list[dict]) -> list[str]:
     """Keep the reference bank first, then the development images in CSV order."""
     return reference + [row["image_id"] for row in development]
