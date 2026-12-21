@@ -1,7 +1,7 @@
 """Train a last-four-block BatchNorm + linear probe on frozen DINO ViT-B/16 features.
 
 Inputs are used as given. The feature cache is never compared with the images or the
-checkpoint, so delete DINO/cache/*.npz after re-running preprocess_coins.py or changing the weights.
+checkpoint, so delete .coin-cache/dino_voting/cache/*.npz after re-running dino_preprocess_coins.py or changing the weights.
 --mode smoke runs on a few random coins with its own cache and run folders, only to check the pipeline.
 """
 import argparse
@@ -18,12 +18,11 @@ import yaml
 from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 
-from evaluate_voting import locations, summarize
-from preprocess_coins import image_id, read_csv
+from experiments.dino_evaluate_voting import locations, summarize
+from experiments.dino_preprocess_coins import image_id, read_csv
 
 
-DINO_DIR = Path(__file__).resolve().parents[1]
-ROOT = DINO_DIR.parent
+ROOT = Path(__file__).resolve().parents[1]
 
 
 @contextlib.contextmanager
@@ -176,7 +175,7 @@ def load_probe_data(config, args):
         with np.load(cache) as saved:
             features = saved['features']
     else:
-        from dino_features import extract_features
+        from experiments.utils.dino_features import extract_features
         print(f"Extracting features for {len(paths)} images on {config['device']}; "
               'nothing is printed until all of them are done.', flush=True)
         features = extract_features(paths, args.checkpoint or ROOT / config['checkpoint'],
@@ -256,7 +255,7 @@ def run_grid(config, args, grid):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--config', type=Path, default=DINO_DIR / 'configs/dino_linear_probe.yaml')
+    parser.add_argument('--config', type=Path, default=ROOT / 'configs/dino_linear_probe.yaml')
     parser.add_argument('--grid-search', action='store_true',
                         help='Run the four-head SGD sweep over the configured grid (--epochs is ignored)')
     parser.add_argument('--variant', choices=['original', 'transformed'], default='original')
@@ -280,7 +279,7 @@ def main(argv=None):
                   feature_cache=f'{work}/cache/{args.variant}_last4_float32.npz',
                   output_dir=f"{work}/runs/{args.variant}_{config['epochs']}")
     if args.variant == 'transformed':
-        config['manifest'] = 'DINO/data/preprocessed/supervised_5fold.csv'
+        config['manifest'] = '.coin-cache/dino_voting/data/preprocessed/supervised_5fold.csv'
     if args.grid_search:
         run_grid(config, args, grid)
     else:

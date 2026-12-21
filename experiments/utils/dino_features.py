@@ -7,17 +7,17 @@ from PIL import Image, ImageOps
 from torchvision.transforms import Compose, InterpolationMode, Normalize, Resize, ToTensor
 
 
-DINO_DIR = Path(__file__).resolve().parents[1]
-DEFAULT_CHECKPOINT = DINO_DIR / "pretrained" / "dino_vitbase16_pretrain.pth"
+ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_CHECKPOINT = ROOT / "pretrained" / "dino_vitbase16_pretrain.pth"
 
 # Meta's DINO modules import each other from the source directory.
-upstream = DINO_DIR / "vendor" / "dino"
+upstream = ROOT / "vendor" / "dino"
 sys.path.insert(0, str(upstream))
-from vision_transformer import vit_base
+from vendor.dino.vision_transformer import vit_base
 
 
 def _resolve_device(device):
-    
+
     if device != "auto":
         selected = torch.device(device)
 
@@ -53,7 +53,7 @@ def _pool_last_four(model, images):
     for layer_number, block in enumerate(model.blocks, start=1):
         tokens = block(tokens)
         if layer_number == 12:
-            tokens = model.norm(tokens)  
+            tokens = model.norm(tokens)
         if layer_number >= 9:
             patches = tokens[:, 1:]  # Token 0 is the whole-image CLS token.
             pooled.append(patches.mean(dim=1, dtype=torch.float32))

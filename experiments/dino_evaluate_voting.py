@@ -14,7 +14,8 @@ import numpy as np
 import yaml
 from scipy.special import expit
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
+WORK_DIR = ROOT / '.coin-cache/dino_voting'
 DEFAULT_TITLE = 'Frozen DINO ViT-B/16 · Last four blocks + BatchNorm + linear · LR 0.01'
 
 
@@ -112,16 +113,16 @@ def evaluate(original_dir, transformed_dir, output, figure_path=None, epochs=40,
 def locations(config, mode):
     """Return the folder that holds the caches and run records, and the default figure path."""
     if mode == 'smoke':
-        work = ROOT / 'DINO/results/smoke' / f"seed{config['seed']}_x{config['smoke_coins']}"
+        work = WORK_DIR / 'runs/smoke' / f"seed{config['seed']}_x{config['smoke_coins']}"
         return work, work / 'confusion_matrices.png'
-    return ROOT / 'DINO', ROOT / 'DINO/results/dino_sgd/confusion_matrices.png'
+    return WORK_DIR, ROOT / 'results/dino/dino_sgd/confusion_matrices.png'
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--config', type=Path, default=ROOT / 'DINO/configs/dino_linear_probe.yaml')
+    parser.add_argument('--config', type=Path, default=ROOT / 'configs/dino_linear_probe.yaml')
     parser.add_argument('--mode', choices=['full', 'smoke'], default='full',
-                        help='smoke reads and writes the folders of the smoke run made by run_linear_probe.py')
+                        help='smoke reads and writes the folders of the smoke run made by dino_linear_probe.py')
     parser.add_argument('--epochs', type=int,
                         help='selects the default run folders (<work folder>/runs/<variant>_<epochs>) and '
                              'labels the panels (default: the configured epochs)')

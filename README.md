@@ -90,7 +90,7 @@ For F1, we classify a coin as **defective** when the probe’s estimated probabi
 
 The last four blocks with BatchNorm gave the highest F1 and AUROC. Without BatchNorm, the final block alone performed better on both metrics.
 
-[Data guide](docs/data.md) · [Evaluation guide](docs/evaluation.md) · [Five-fold split](processed_data/supervised_5fold.csv) · [DINO notebook](DINO/results/run_experiment.ipynb)
+[Data guide](docs/data.md) · [Evaluation guide](docs/evaluation.md) · [Five-fold split](processed_data/supervised_5fold.csv) · [DINO notebook](results/dino/run_experiment.ipynb)
 
 ## Setup
 
