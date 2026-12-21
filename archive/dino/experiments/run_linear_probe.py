@@ -1,7 +1,7 @@
 """Train a last-four-block BatchNorm + linear probe on frozen DINO ViT-B/16 features.
 
 Inputs are used as given. The feature cache is never compared with the images or the
-checkpoint, so delete DINO/cache/*.npz after re-running preprocess_coins.py or changing the weights.
+checkpoint, so delete archive/dino/cache/*.npz after re-running preprocess_coins.py or changing the weights.
 --mode smoke runs on a few random coins with its own cache and run folders, only to check the pipeline.
 """
 import argparse
@@ -280,7 +280,7 @@ def main(argv=None):
                   feature_cache=f'{work}/cache/{args.variant}_last4_float32.npz',
                   output_dir=f"{work}/runs/{args.variant}_{config['epochs']}")
     if args.variant == 'transformed':
-        config['manifest'] = 'DINO/data/preprocessed/supervised_5fold.csv'
+        config['manifest'] = 'archive/dino/data/preprocessed/supervised_5fold.csv'
     if args.grid_search:
         run_grid(config, args, grid)
     else:

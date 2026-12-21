@@ -11,7 +11,7 @@ import numpy as np
 
 from coin_data.cache import Prepared
 from coin_data.dataset import read_csv
-from DINO.experiments import dino_patch_knn as dino
+from experiments import dino_patch_knn as dino
 
 
 class DinoPatchTests(unittest.TestCase):

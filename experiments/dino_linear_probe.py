@@ -9,8 +9,7 @@ import torch
 from coin_data.cache import DEFAULT_CACHE, cached_folder, file_info, prepare
 from coin_data.dataset import MANIFEST
 from coin_data.preprocess import MASKED_RGB_VERSION
-from DINO.experiments import dino_features
-from experiments.utils import encoding, linear_probe
+from experiments.utils import dino_features, encoding, linear_probe
 
 METHOD = "DINOv1 ViT-B/16 linear probe · Masked RGB"
 

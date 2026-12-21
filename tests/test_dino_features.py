@@ -9,7 +9,7 @@ import numpy as np
 import torch
 
 from coin_data.cache import Prepared
-from DINO.experiments import dino_features as dino
+from experiments.utils import dino_features as dino
 from experiments.utils import encoding
 
 
@@ -17,8 +17,8 @@ class DinoFeaturesTests(unittest.TestCase):
     def test_patch_order_and_pooling_match_the_original_probe(self):
         # Use the vendored transformer with narrow layers so CI needs no checkpoint.
         with patch.object(sys, "path", [str(dino.UPSTREAM), *sys.path]):
-            from DINO.vendor.dino import vision_transformer as vit
-            from DINO.archive.experiments.dino_features import _pool_last_four
+            from vendor.dino import vision_transformer as vit
+            from archive.dino.experiments.dino_features import _pool_last_four
 
         def tiny(patch_size):
             return vit.VisionTransformer(patch_size=patch_size, embed_dim=24, depth=12, num_heads=3)

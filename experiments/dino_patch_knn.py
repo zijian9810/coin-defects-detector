@@ -8,7 +8,7 @@ from coin_data.cache import DEFAULT_CACHE, prepare
 from coin_data.dataset import load_dataset
 from evaluation.evaluation import report_knn
 from experiments.utils import encoding
-from DINO.experiments.dino_features import (
+from experiments.utils.dino_features import (
     DEFAULT_CHECKPOINT, EMBED_DIM, GRID_SIZE, PATCH_SIZE, load_patch_encoder,
 )
 from experiments.utils.knn import score_patches

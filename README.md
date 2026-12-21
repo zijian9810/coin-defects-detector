@@ -21,7 +21,7 @@ We evaluated four methods using five-fold cross-validation on all 880 developmen
 
 [Reproduce all four experiments](docs/experiments.md) from the public photographs and compare your scores with the tables below.
 
-The [DINOv1 notebook](DINO/results/run_experiment.ipynb) evaluates four linear probes and patch kNN with a frozen ViT-B/16 encoder. See the [pooled metrics](DINO/results/pooled_metrics.csv), [five-fold results](DINO/results/fold_metrics.csv), [run instructions](docs/experiments.md#dinov1) and [archived voting experiment](DINO/archive/README.md).
+The [DINOv1 notebook](results/dino/run_experiment.ipynb) evaluates four linear probes and patch kNN with a frozen ViT-B/16 encoder. See the [pooled metrics](results/dino/pooled_metrics.csv), [five-fold results](results/dino/fold_metrics.csv), [run instructions](docs/experiments.md#dinov1) and [archived voting experiment](archive/dino/README.md).
 
 ### Unsupervised anomaly detection
 
@@ -92,7 +92,7 @@ For F1, we classify a coin as **defective** when the probe’s estimated probabi
 
 The last four blocks with BatchNorm gave the highest F1 and AUROC. Without BatchNorm, the final block alone performed better on both metrics.
 
-[Data guide](docs/data.md) · [Evaluation guide](docs/evaluation.md) · [Five-fold split](processed_data/supervised_5fold.csv) · [DINO notebook](DINO/results/run_experiment.ipynb)
+[Data guide](docs/data.md) · [Evaluation guide](docs/evaluation.md) · [Five-fold split](processed_data/supervised_5fold.csv) · [DINO notebook](results/dino/run_experiment.ipynb)
 
 ## Setup
 

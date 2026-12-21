@@ -5,9 +5,9 @@ from pathlib import Path
 import torch
 from torch import nn
 
-DINO_DIR = Path(__file__).resolve().parents[1]
-DEFAULT_CHECKPOINT = DINO_DIR / "pretrained" / "dino_vitbase16_pretrain.pth"
-UPSTREAM = DINO_DIR / "vendor" / "dino"
+ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_CHECKPOINT = ROOT / "pretrained" / "dino_vitbase16_pretrain.pth"
+UPSTREAM = ROOT / "vendor" / "dino"
 PATCH_SIZE = 16
 GRID_SIZE = 224 // PATCH_SIZE
 EMBED_DIM = 768
@@ -18,7 +18,7 @@ def load_encoder(checkpoint, device):
     # Meta's vision_transformer imports utils from the same source directory.
     if str(UPSTREAM) not in sys.path:
         sys.path.insert(0, str(UPSTREAM))
-    from DINO.vendor.dino.vision_transformer import vit_base
+    from vendor.dino.vision_transformer import vit_base
 
     model = vit_base(patch_size=PATCH_SIZE)
     weights = torch.load(checkpoint, map_location="cpu", weights_only=True)

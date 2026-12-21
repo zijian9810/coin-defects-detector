@@ -99,7 +99,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset-root", type=Path, default=ROOT)
     parser.add_argument("--config", type=Path, default=ARCHIVE / "configs/dino_linear_probe.yaml")
-    parser.add_argument("--output-dir", type=Path, default=ROOT / "DINO/data/preprocessed")
+    parser.add_argument("--output-dir", type=Path, default=ARCHIVE / "data/preprocessed")
     parser.add_argument("--workers", type=int, default=4)
     args = parser.parse_args(argv)
     config = yaml.safe_load(args.config.read_text(encoding="utf-8"))

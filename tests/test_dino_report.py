@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from coin_data.dataset import read_csv, write_csv
-from DINO.experiments import report
+from experiments.utils import dino_report as report
 
 
 class DinoReportTests(unittest.TestCase):

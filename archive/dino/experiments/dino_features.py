@@ -7,11 +7,11 @@ from PIL import Image, ImageOps
 from torchvision.transforms import Compose, InterpolationMode, Normalize, Resize, ToTensor
 
 
-DINO_DIR = Path(__file__).resolve().parents[2]
-DEFAULT_CHECKPOINT = DINO_DIR / "pretrained" / "dino_vitbase16_pretrain.pth"
+ROOT = Path(__file__).resolve().parents[3]
+DEFAULT_CHECKPOINT = ROOT / "pretrained" / "dino_vitbase16_pretrain.pth"
 
 # Meta's DINO modules import each other from the source directory.
-upstream = DINO_DIR / "vendor" / "dino"
+upstream = ROOT / "vendor" / "dino"
 sys.path.insert(0, str(upstream))
 from vision_transformer import vit_base
 

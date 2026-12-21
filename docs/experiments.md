@@ -118,21 +118,21 @@ python -m experiments.ijepa_linear_probe --dataset-root "$DATA" --compare --epoc
 
 ## DINOv1
 
-The [executed notebook](../DINO/results/run_experiment.ipynb) runs four supervised linear probes and patch kNN on the 880 development images. Install the root requirements plus `ipykernel` and `pandas`. Put the [DINOv1 ViT-B/16 weights](https://dl.fbaipublicfiles.com/dino/dino_vitbase16_pretrain/dino_vitbase16_pretrain.pth) at `DINO/pretrained/dino_vitbase16_pretrain.pth` and the two dataset folders at the repository root, or set the paths in the first cell.
+The [executed notebook](../results/dino/run_experiment.ipynb) runs four supervised linear probes and patch kNN on the 880 development images. Install the root requirements plus `ipykernel` and `pandas`. Put the [DINOv1 ViT-B/16 weights](https://dl.fbaipublicfiles.com/dino/dino_vitbase16_pretrain/dino_vitbase16_pretrain.pth) at `pretrained/dino_vitbase16_pretrain.pth` and the two dataset folders at the repository root, or set the paths in the first cell.
 
-The two experiments also run from the repository root with the following commands.
+The [linear probe](../experiments/dino_linear_probe.py) and [patch kNN](../experiments/dino_patch_knn.py) share the [DINO feature extractor](../experiments/utils/dino_features.py). Run both experiments from the repository root.
 
 ```sh
-python -m DINO.experiments.dino_linear_probe --dataset-root "$DATA" --compare
-python -m DINO.experiments.dino_patch_knn --dataset-root "$DATA" --device cpu
+python -m experiments.dino_linear_probe --dataset-root "$DATA" --compare
+python -m experiments.dino_patch_knn --dataset-root "$DATA" --device cpu
 ```
 
 - **Linear probes.** `--compare` runs all four DINO heads on the same unrotated features. Use block 12 alone (768 features) or blocks 9–12 together (3,072 features), each with or without BatchNorm. Results go to `.coin-cache/dino_linear_probe/comparison_40/`.
 - **Patch kNN.** On a 14 × 14 grid, each valid patch is matched to four aligned, same-face reference patches at the same position. The three highest patch scores determine the image score. Results go to `.coin-cache/dino_patch_knn/`.
 
-Both commands accept `--checkpoint PATH` and `--cache-dir PATH`. The notebook checks the development split and the decisions reconstructed from saved scores before exporting [pooled metrics](../DINO/results/pooled_metrics.csv) and [per-fold metrics](../DINO/results/fold_metrics.csv).
+Both commands accept `--checkpoint PATH` and `--cache-dir PATH`. The notebook checks the development split and the decisions reconstructed from saved scores before exporting [pooled metrics](../results/dino/pooled_metrics.csv) and [per-fold metrics](../results/dino/fold_metrics.csv).
 
-For a separate input normalization check, pass `--normalization imagenet` to the two DINO experiments. This retains the black mask, changes the channel statistics and writes separate reports with an `_imagenet` suffix. The [archived experiment](../DINO/archive/README.md) used different inputs and a different BatchNorm protocol.
+For a separate input normalization check, pass `--normalization imagenet` to the two DINO experiments. This retains the black mask, changes the channel statistics and writes separate reports with an `_imagenet` suffix. The [archived experiment](../archive/dino/README.md) used different inputs and a different BatchNorm protocol.
 
 ## Check your results
 

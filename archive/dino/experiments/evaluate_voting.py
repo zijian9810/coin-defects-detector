@@ -15,7 +15,6 @@ import yaml
 from scipy.special import expit
 
 ARCHIVE = Path(__file__).resolve().parents[1]
-DINO_DIR = ARCHIVE.parent
 DEFAULT_TITLE = 'Frozen DINO ViT-B/16 · Last four blocks + BatchNorm + linear · LR 0.01'
 
 
@@ -113,9 +112,9 @@ def evaluate(original_dir, transformed_dir, output, figure_path=None, epochs=40,
 def locations(config, mode):
     """Return the folder that holds the caches and run records, and the default figure path."""
     if mode == 'smoke':
-        work = DINO_DIR / 'runs/smoke' / f"seed{config['seed']}_x{config['smoke_coins']}"
+        work = ARCHIVE / 'runs/smoke' / f"seed{config['seed']}_x{config['smoke_coins']}"
         return work, work / 'confusion_matrices.png'
-    return DINO_DIR, ARCHIVE / 'results/dino_sgd/confusion_matrices.png'
+    return ARCHIVE, ARCHIVE / 'results/dino_sgd/confusion_matrices.png'
 
 
 def main(argv=None):

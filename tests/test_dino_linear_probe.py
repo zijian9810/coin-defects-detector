@@ -12,8 +12,8 @@ import torch
 from PIL import Image, ImageDraw
 
 from coin_data.dataset import FAMILIES, read_csv, write_csv
-from DINO.experiments import dino_features, dino_linear_probe as probe
-from experiments.utils import encoding, linear_probe
+from experiments import dino_linear_probe as probe
+from experiments.utils import dino_features, encoding, linear_probe
 
 
 def make_split(root):

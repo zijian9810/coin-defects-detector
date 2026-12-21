@@ -226,6 +226,14 @@ __marimo__/
 
 # Local run outputs, weights and per-image reports
 /.coin-cache/
+/archive/dino/data/
+/archive/dino/cache/
+/archive/dino/runs/
+/archive/dino/local_snapshot/
+/archive/dino/results/smoke/
+/results/dino/smoke/
+
+# Old local folders from earlier checkouts
 /DINO/data/
 /DINO/cache/
 /DINO/runs/
