@@ -1,4 +1,4 @@
-"""Rotate coins to a standard orientation and always set the background to pure black."""
+"""Locate coin and background regions, then prepare masked RGB inputs for the encoders."""
 from pathlib import Path
 
 import numpy as np
@@ -8,6 +8,7 @@ from scipy.ndimage import binary_fill_holes, gaussian_filter, label, map_coordin
 from .dataset import MANUFACTURING
 
 IMAGE_SIZE = (224, 224)
+CORNER_SIZE = 32
 MASKED_RGB_VERSION = "masked-rgb-v1"
 FACES = ("building", "number")
 REFERENCE_COINS = (
@@ -160,3 +161,29 @@ def coin_mask(image):
     cx, cy, radius = coin_circle(image)
     y, x = np.ogrid[:image.height, :image.width]
     return Image.fromarray((x - cx) ** 2 + (y - cy) ** 2 <= radius ** 2)
+
+
+def _corner_views(array, size):
+    """Return views in top-left, top-right, bottom-left, bottom-right order."""
+    if array.ndim < 2 or size < 1 or 2 * size > min(array.shape[:2]):
+        raise ValueError("Expected four non-overlapping corners")
+    return (array[:size, :size], array[:size, -size:],
+            array[-size:, :size], array[-size:, -size:])
+
+
+def extract_corners(image, size=CORNER_SIZE):
+    """Stack the four corner patches at the original resolution."""
+    return np.stack(_corner_views(np.asarray(image), size))
+
+
+def background_mask(image, corner_size=CORNER_SIZE):
+    """Select background pixels outside the fitted rim and the four measurement corners."""
+    if not isinstance(image, Image.Image):
+        # Only the rim fit needs 8-bit pixels. Measure brightness on the original array.
+        image = Image.fromarray(np.asarray(image, dtype=np.uint8))
+    background = ~np.asarray(coin_mask(image), dtype=bool)
+    for corner in _corner_views(background, corner_size):
+        corner[:] = False
+    if not background.any():
+        raise ValueError("No background pixels remain outside the coin and four corners")
+    return background
