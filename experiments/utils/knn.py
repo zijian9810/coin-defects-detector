@@ -1,4 +1,4 @@
-"""Compare each coin with good references showing the same face."""
+"""Match coins by face or use the entire reference bank for corner inputs."""
 import numpy as np
 from sklearn.metrics.pairwise import cosine_distances
 from threadpoolctl import threadpool_limits
@@ -7,9 +7,15 @@ from coin_data.preprocess import FACES
 
 
 def face_groups(features, faces, n_reference, k, feature_shape):
-    """Return row indices within each split, grouped by coin face."""
-    if features.shape != (len(faces), *feature_shape):
-        raise ValueError(f"Expected features of shape {feature_shape} for each coin")
+    """Group by coin face. An explicit None selects a single background bank."""
+    if features.shape[1:] != feature_shape:
+        raise ValueError(f"Expected features of shape {feature_shape} for each image")
+    if faces is None:
+        if not 1 <= k <= n_reference < len(features):
+            raise ValueError("Expected at least k references and one query")
+        return [(np.arange(n_reference), np.arange(len(features) - n_reference))]
+    if len(features) != len(faces):
+        raise ValueError("Expected one face per coin")
     if k < 1 or not np.isin(faces, FACES).all():
         raise ValueError("Expected a positive k and a known face for every coin")
 
@@ -36,18 +42,19 @@ def cosine_knn(bank, queries, k):
 def score_patches(features, faces, n_reference, *, grid_size, patch_size, feature_shape,
                   masks, output_dir, k=4, m=3):
     """Compare matching patches, then average each coin's m highest anomaly scores."""
+    n = len(features)
     patches = grid_size ** 2
     side = grid_size * patch_size
-    if masks.shape != (len(faces), side, side):
+    if masks.shape != (n, side, side):
         raise ValueError(f"Expected one {side} × {side} mask for each coin")
-    if not 0 < n_reference < len(faces):
+    if not 0 < n_reference < n:
         raise ValueError("Both reference and development coins are required")
     if not 1 <= m <= patches:
         raise ValueError(f"m must be between 1 and {patches}")
 
-    # A patch counts if even one of its pixels is inside the coin.
-    tiles = masks.reshape(len(faces), grid_size, patch_size, grid_size, patch_size)
-    visible = tiles.any(axis=(2, 4)).reshape(len(faces), patches)
+    # A patch counts if any of its pixels belong to the selected region.
+    tiles = masks.reshape(n, grid_size, patch_size, grid_size, patch_size)
+    visible = tiles.any(axis=(2, 4)).reshape(n, patches)
     reference, development = features[:n_reference], features[n_reference:]
     ref_visible, dev_visible = visible[:n_reference], visible[n_reference:]
 

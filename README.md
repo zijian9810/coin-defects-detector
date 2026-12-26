@@ -11,9 +11,16 @@ Manufacturing defects can leave a coin’s design uneven or incomplete. In circu
 
 We combined the manufacturing defects and circulation quality subsets of [CoinDefect6k](https://zenodo.org/records/18773634) into a single dataset of 6,003 images captured on [Proditec’s VISIA inspection system](https://proditec.com/products/visia-high-speed-inspection-for-blanks-coins/). All 4,243 images of good coins from the original training sets served as references for anomaly detection. We [split the 1,760 original test images](processed_data/prepare_data.py) equally between development (880 images, 531 good and 349 defective) and final testing (880 images, 530 good and 350 defective). We then divided the [development set](processed_data/supervised_5fold.csv) into five folds of 176 images each. Both splits used the same random seed (42) and preserved the proportions of good coins and each defect type as closely as possible.
 
-> **Remark.** The background varies by capture day, and some days in our development set include only good or only defective coins. To prevent models from using the background to infer the label, we [set it to pure black](coin_data/preprocess.py) in every experiment.
+> **Remark.** The background varies by capture day, and some days in our development set include only good or only defective coins. To prevent models from using the background to infer the label, we [set it to pure black](coin_data/preprocess.py) for the coin inputs. Separate controls measure what the background alone can predict.
 
 Szymon Bobek, Mehrdad Asadi, Sabri Manai, Najib Erbihi, Grzegorz J. Nalepa and Ann Nowe (2026). *CoinDefect6k: A Large-Scale Industrial Dataset for Multi-Class Visual Anomaly Detection* (version 1.0.0). Zenodo. [DOI 10.5281/zenodo.18773634](https://doi.org/10.5281/zenodo.18773634) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+## Illumination experiments
+
+1. [Background bias](results/background_bias/run_experiment.ipynb) compares the full background, the entire image and the coin alone before and after illumination correction. [Background results](results/background_bias/)
+2. [Illumination correction](results/illumination_correction/run_experiment.ipynb) compares original and quadratically corrected inputs for the complete background, full image and coin alone. [Correction results](results/illumination_correction/)
+
+See the [notebook guide](docs/experiments.md#illumination-notebooks) for the smoke and full settings.
 
 ## Experiments
 
@@ -21,7 +28,7 @@ We evaluated four methods using five-fold cross-validation on all 880 developmen
 
 [Reproduce all four experiments](docs/experiments.md) from the public photographs and compare your scores with the tables below.
 
-The [DINOv1 notebook](results/dino/run_experiment.ipynb) evaluates four linear probes and patch kNN with a frozen ViT-B/16 encoder. See the [pooled metrics](results/dino/pooled_metrics.csv), [five-fold results](results/dino/fold_metrics.csv), [run instructions](docs/experiments.md#dinov1) and [archived voting experiment](archive/dino/README.md).
+The [archived DINOv1 benchmark](archive/dino/benchmark/run_experiment.ipynb) evaluates four linear probes and patch kNN with a frozen ViT-B/16 encoder. See the [pooled metrics](archive/dino/benchmark/pooled_metrics.csv), [five-fold results](archive/dino/benchmark/fold_metrics.csv), [run instructions](docs/experiments.md#dinov1) and [earlier voting experiment](archive/dino/results/run_experiment.ipynb).
 
 ### Unsupervised anomaly detection
 
@@ -92,7 +99,7 @@ For F1, we classify a coin as **defective** when the probe’s estimated probabi
 
 The last four blocks with BatchNorm gave the highest F1 and AUROC. Without BatchNorm, the final block alone performed better on both metrics.
 
-[Data guide](docs/data.md) · [Evaluation guide](docs/evaluation.md) · [Five-fold split](processed_data/supervised_5fold.csv) · [DINO notebook](results/dino/run_experiment.ipynb)
+[Data guide](docs/data.md) · [Evaluation guide](docs/evaluation.md) · [Five-fold split](processed_data/supervised_5fold.csv) · [DINO benchmark archive](archive/dino/benchmark/run_experiment.ipynb)
 
 ## Setup
 

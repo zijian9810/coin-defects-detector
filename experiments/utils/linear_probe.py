@@ -80,18 +80,21 @@ def fit_model(train_features, train_labels, *, learning_rate, epochs, batch_size
 
 
 def out_of_fold_logits(features, labels, folds, *, batch_norm=True, fit=fit_model, **settings):
-    """Fit a fresh head per fold and return held-out logits in manifest order."""
+    """Use shared features [N, D] or training-fold-specific features [5, N, D]."""
     x = torch.as_tensor(features, dtype=torch.float64, device="cpu")
     y = torch.as_tensor(labels, device="cpu")
     fold_ids = torch.as_tensor(folds, device="cpu")
     if set(fold_ids.tolist()) != set(range(5)):
         raise ValueError("Expected five development folds numbered 0–4")
+    if x.shape[:-1] not in ((len(y),), (5, len(y))):
+        raise ValueError("Expected features for all images, optionally repeated per fold")
     logits = np.empty(len(y), dtype=np.float64)
     for fold in range(5):
         held = fold_ids == fold
-        head = fit(x[~held], y[~held], batch_norm=batch_norm, **settings)
+        inputs = x[fold] if x.ndim == 3 else x
+        head = fit(inputs[~held], y[~held], batch_norm=batch_norm, **settings)
         with torch.no_grad():
-            logits[held.numpy()] = head(x[held]).squeeze(1).numpy()
+            logits[held.numpy()] = head(inputs[held]).squeeze(1).numpy()
     return logits
 
 

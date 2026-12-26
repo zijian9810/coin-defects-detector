@@ -1,4 +1,6 @@
 """Locate coin and background regions, then prepare masked RGB inputs for the encoders."""
+from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 
 import numpy as np
@@ -10,11 +12,64 @@ from .dataset import MANUFACTURING
 IMAGE_SIZE = (224, 224)
 CORNER_SIZE = 32
 MASKED_RGB_VERSION = "masked-rgb-v1"
+CORNER_RGB_VERSION = "corner-rgb-v1"
 FACES = ("building", "number")
 REFERENCE_COINS = (
     ("Manufacturing_defects__good__CAM2-20260327 172711365_resized.tif", -45),
     ("Manufacturing_defects__good__CAM3-20260327 172649981_resized.tif", 90),
 )
+
+
+@dataclass(frozen=True)
+class Geometry:
+    """Measure the rim and optional alignment once on the original photograph."""
+    coin_mask: np.ndarray
+    rim_center: tuple[float, float]
+    radius: float
+    corner_size: int = CORNER_SIZE
+    face: str | None = None
+    rotation_center: tuple[float, float] | None = None
+    angle: float = 0.0
+    alignment_score: float | None = None
+    exif_orientation: int = 1
+
+    @cached_property
+    def background_mask(self):
+        """Keep only exterior pixels outside the four measurement corners."""
+        mask = ~self.coin_mask
+        for corner in _corner_views(mask, self.corner_size):
+            corner[:] = False
+        if not mask.any():
+            raise ValueError("No background pixels remain outside the coin and four corners")
+        return mask
+
+
+def estimate_geometry(image, templates=None, *, corner_size=CORNER_SIZE):
+    """Use original pixel coordinates for both illumination and encoder inputs."""
+    if not isinstance(image, Image.Image):
+        image = Image.fromarray(np.asarray(image, dtype=np.uint8))
+    rgb = image if image.mode == "RGB" else image.convert("RGB")
+    orientation = image.getexif().get(274, 1) if templates is None else 1
+
+    # The unaligned encoder fits the rim in display orientation. Map its center
+    # back to the raw pixels so correction and masking share one coordinate system.
+    cx, cy, radius = coin_circle(rgb if orientation == 1 else ImageOps.exif_transpose(rgb))
+    if orientation in (5, 6, 7, 8):
+        cx, cy = cy, cx
+    if orientation in (2, 3, 7, 8):
+        cx = rgb.width - 1 - cx
+    if orientation in (3, 4, 6, 7):
+        cy = rgb.height - 1 - cy
+    y, x = np.ogrid[:rgb.height, :rgb.width]
+    mask = (x - cx) ** 2 + (y - cy) ** 2 <= radius ** 2
+
+    if templates is None:
+        return Geometry(mask, (cx, cy), radius, corner_size, exif_orientation=orientation)
+
+    # Alignment follows the centroid of the bright region.
+    face, center, angle, score = estimate_alignment(rgb, templates)
+    return Geometry(mask, (cx, cy), radius, corner_size, face=FACES[face],
+                    rotation_center=center, angle=angle, alignment_score=score)
 
 
 def original_rgb(image, size=IMAGE_SIZE):
@@ -23,8 +78,13 @@ def original_rgb(image, size=IMAGE_SIZE):
     return Image.fromarray(pixels)
 
 
-def prepare_rgb(image, templates, size=IMAGE_SIZE):
-    """Return RGB pixels, mask and alignment details. None keeps the original orientation."""
+def prepare_rgb(image, templates=None, size=IMAGE_SIZE, *, geometry=None):
+    """Use the original preprocessing path unless a correction supplies its own geometry."""
+    if geometry is not None or not isinstance(image, Image.Image):
+        if geometry is None:
+            geometry = estimate_geometry(image, templates)
+        return _prepare_with_geometry(image, geometry, size)
+
     if templates is None:
         rgb = ImageOps.exif_transpose(image).convert("RGB")
         pixels, mask = _masked_rgb(rgb, size)
@@ -36,8 +96,9 @@ def prepare_rgb(image, templates, size=IMAGE_SIZE):
     return pixels, support, FACES[face], angle, score
 
 
-def _masked_rgb(rgb, size, center=None, angle=0):
-    mask = coin_mask(rgb)
+def _masked_rgb(rgb, size, center=None, angle=0, *, mask=None):
+    if mask is None:
+        mask = coin_mask(rgb)
 
     # Restore black after each interpolation so background colors cannot bleed in.
     black = Image.new("RGB", rgb.size)
@@ -50,6 +111,29 @@ def _masked_rgb(rgb, size, center=None, angle=0):
     support = np.asarray(mask.resize(size, Image.Resampling.NEAREST), dtype=bool)
     pixels[~support] = 0
     return pixels, support
+
+
+def _prepare_with_geometry(image, geometry, size):
+    """Round a corrected image once and keep the rim and angle of the original."""
+    if isinstance(image, Image.Image):
+        rgb = image.convert("RGB")
+    else:
+        # Keep corrections in floating point until preparing the encoder input.
+        rgb = Image.fromarray(np.clip(np.rint(image), 0, 255).astype(np.uint8))
+
+    mask = Image.fromarray(geometry.coin_mask)
+    if rgb.size != mask.size:
+        raise ValueError("Image and geometry must have the same size")
+    if geometry.exif_orientation != 1:
+        # Corrected arrays have no EXIF. Recover the original display orientation.
+        for layer in (rgb, mask):
+            layer.getexif()[274] = geometry.exif_orientation
+            ImageOps.exif_transpose(layer, in_place=True)
+
+    center, angle = geometry.rotation_center, geometry.angle
+
+    pixels, support = _masked_rgb(rgb, size, center, angle, mask=mask)
+    return pixels, support, geometry.face, angle, geometry.alignment_score
 
 
 def descriptor(image):
@@ -176,14 +260,14 @@ def extract_corners(image, size=CORNER_SIZE):
     return np.stack(_corner_views(np.asarray(image), size))
 
 
-def background_mask(image, corner_size=CORNER_SIZE):
-    """Select background pixels outside the fitted rim and the four measurement corners."""
-    if not isinstance(image, Image.Image):
-        # Only the rim fit needs 8-bit pixels. Measure brightness on the original array.
-        image = Image.fromarray(np.asarray(image, dtype=np.uint8))
-    background = ~np.asarray(coin_mask(image), dtype=bool)
-    for corner in _corner_views(background, corner_size):
-        corner[:] = False
-    if not background.any():
-        raise ValueError("No background pixels remain outside the coin and four corners")
-    return background
+def corner_rgb(image, size=IMAGE_SIZE):
+    """Resize the four original corners separately and keep their spatial order."""
+    width, height = size
+    if min(size) < 2 or width % 2 or height % 2:
+        raise ValueError("Corner inputs need positive even dimensions")
+    rgb = image.convert("RGB") if isinstance(image, Image.Image) else image
+    corners = np.clip(np.rint(extract_corners(rgb)), 0, 255).astype(np.uint8)
+    tile_size = (width // 2, height // 2)
+    tiles = [np.asarray(Image.fromarray(c).resize(tile_size, Image.Resampling.BILINEAR))
+             for c in corners]
+    return np.vstack([np.hstack(tiles[:2]), np.hstack(tiles[2:])])

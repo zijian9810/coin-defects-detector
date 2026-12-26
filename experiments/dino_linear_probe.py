@@ -6,16 +6,15 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from coin_data.cache import DEFAULT_CACHE, cached_folder, file_info, prepare
+from coin_data.cache import DEFAULT_CACHE, RGB_PROFILES, cached_folder, file_info, prepare
 from coin_data.dataset import MANIFEST
-from coin_data.preprocess import MASKED_RGB_VERSION
 from experiments.utils import dino_features, encoding, linear_probe
 
 METHOD = "DINOv1 ViT-B/16 linear probe · Masked RGB"
 
 
 def pooled_features(images, checkpoint, device, batch_size, normalization):
-    """Encode each black-background coin once for all four classifiers."""
+    """Encode each input once for all four classifiers."""
     torch.set_num_threads(6)
     model = dino_features.load_encoder(checkpoint, device)
     batches = encoding.encode_batches(
@@ -25,17 +24,19 @@ def pooled_features(images, checkpoint, device, batch_size, normalization):
     return torch.cat([pooled for pooled, _ in batches]).numpy()
 
 
-def load_probe_data(dataset_root, checkpoint, cache_dir, manifest, device, batch_size, normalization):
+def load_probe_data(dataset_root, checkpoint, cache_dir, manifest, device, batch_size,
+                    normalization, *, quadratic_targets=None, region="coin"):
     """Read only the development split, keeping the published fold and row order."""
     rows, ids, labels, folds, paths = linear_probe.load_manifest(manifest, dataset_root)
     development = [dict(image_id=name, path=path) for name, path in zip(ids, paths, strict=True)]
     prepared = prepare(Path.cwd(), reference=[], development=development, cache_dir=cache_dir,
-                       orientation="original", size=224)
+                       orientation="original", size=224, quadratic_targets=quadratic_targets, region=region)
     device = encoding.resolve_device(device)
     mean, std = encoding.NORMALIZATIONS[normalization]
     settings = dict(
         encoder="DINOv1 ViT-B/16", checkpoint=file_info(checkpoint),
-        input_cache=prepared.directory.name, preprocessing_version=MASKED_RGB_VERSION,
+        input_cache=prepared.directory.name,
+        preprocessing_version=RGB_PROFILES[region],
         pooling="patch_mean_blocks_9_12_final_norm", dtype="float32",
         normalization=normalization, mean=mean, std=std,
         image_ids=ids, labels=labels.tolist(), folds=folds.tolist(),

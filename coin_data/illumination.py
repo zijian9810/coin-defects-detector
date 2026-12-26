@@ -1,13 +1,14 @@
 """Fit illumination targets on training images and correct full-resolution RGB photographs."""
+from functools import lru_cache
+
 import numpy as np
 from scipy.stats import rankdata
 
-from .preprocess import CORNER_SIZE, background_mask
+from .preprocess import CORNER_SIZE, estimate_geometry
 
 LUMA = np.array([0.299, 0.587, 0.114])
 EPS = 1e-8
 
-# The original background notebook uses B0–B5 for these corrections.
 METHODS = {"B0": None, "B1": "mean", "B2": "mean_std", "B3": "rgb",
            "B4": "histogram", "B5": "background"}
 
@@ -30,10 +31,35 @@ def _rgb(image):
     return rgb
 
 
-def _statistics(rgb, method, corner_size):
+def _background(rgb, geometry, corner_size):
+    if geometry is None:
+        geometry = estimate_geometry(rgb, corner_size=corner_size)
+    if geometry.coin_mask.shape != rgb.shape[:2] or geometry.corner_size != corner_size:
+        raise ValueError("Geometry must match the image and reference corner size")
+    return geometry.background_mask
+
+
+@lru_cache(maxsize=2)
+def _quadratic_terms(shape):
+    """Reuse the same six coordinate columns for photographs of a given size."""
+    height, width = shape
+    x, y = np.meshgrid(np.linspace(-1, 1, width), np.linspace(-1, 1, height))
+    return np.stack([np.ones_like(x), x, y, x * y, x * x, y * y], axis=-1)
+
+
+def _statistics(rgb, method, corner_size, geometry):
     """Use the same measurement for each training image and each image to correct."""
     if method == "rgb":
         return dict(mean=rgb.mean(axis=(0, 1)), std=rgb.std(axis=(0, 1)))
+
+    if method in ("background_std", "background_color"):
+        exterior = rgb[_background(rgb, geometry, corner_size)]
+        if method == "background_std":
+            return dict(std=luminance(exterior).std())
+        channels = exterior.mean(axis=0)
+        if channels.min() <= EPS:
+            raise ValueError("Background color requires three nonzero channel means")
+        return dict(color=channels / channels.sum())
 
     y = luminance(rgb)
     if method == "mean":
@@ -42,17 +68,18 @@ def _statistics(rgb, method, corner_size):
         return dict(mean=y.mean(), std=y.std())
     if method == "histogram":
         return dict(quantiles=np.sort(y, axis=None))
-    if method == "background":
-        mask = background_mask(rgb, corner_size)
+    if method in ("background", "quadratic"):
+        mask = _background(rgb, geometry, corner_size)
         return dict(mean=y[mask].mean())
     raise ValueError(f"Unknown correction method {method}")
 
 
-def fit_reference(images, method, *, corner_size=CORNER_SIZE):
+def fit_reference(images, method, *, corner_size=CORNER_SIZE, geometries=None):
     """Average per-image statistics from one source's training folds only.
 
     Supply a generator of original RGB images to keep memory use bounded.
-    Histogram matching averages sorted luminances at each pixel rank.
+    Optional geometries must follow the same order as the training images.
+    Background gain and quadratic correction share the training background mean.
     """
     name = METHODS.get(method, method)
     if name is None:
@@ -62,8 +89,12 @@ def fit_reference(images, method, *, corner_size=CORNER_SIZE):
 
     totals = {}
     count = 0
-    for image in images:
-        stats = _statistics(_rgb(image), name, corner_size)
+    if geometries is None:
+        pairs = ((image, None) for image in images)
+    else:
+        pairs = zip(images, geometries, strict=True)
+    for image, geometry in pairs:
+        stats = _statistics(_rgb(image), name, corner_size, geometry)
         for key, value in stats.items():
             if key == "quantiles" and count and value.size != totals[key].size:
                 raise ValueError("Histogram reference images must have the same pixel count")
@@ -76,13 +107,14 @@ def fit_reference(images, method, *, corner_size=CORNER_SIZE):
     return reference
 
 
-def correct_illumination(image, method=None, reference=None):
+def correct_illumination(image, method=None, reference=None, *, geometry=None):
     """Correct all RGB pixels before masking, without clipping or rounding.
 
     None keeps the original. Mean and background use a single gain. Mean_std
     matches luminance and contrast, rgb matches each channel separately and
-    histogram matches luminance ranks. A fixed target such as {"mean": 45.0}
-    also works for mean matching.
+    histogram matches luminance ranks. Background_std uses exterior contrast
+    and background_color uses exterior RGB fractions. Quadratic adds the same
+    background-derived offset to all channels. Reuse the original mask via geometry.
     """
     rgb = _rgb(image)
     name = METHODS.get(method, method)
@@ -102,7 +134,33 @@ def correct_illumination(image, method=None, reference=None):
         matched = np.interp(ranks, (np.arange(target.size) + 0.5) / target.size, target)
         return rgb + (matched.reshape(y.shape) - y)[..., None]
 
-    stats = _statistics(rgb, name, reference.get("corner_size", CORNER_SIZE))
+    corner_size = reference.get("corner_size", CORNER_SIZE)
+    if name == "background_std":
+        # Scale contrast about this photograph's own background mean.
+        y = luminance(rgb[_background(rgb, geometry, corner_size)])
+        mean, std = y.mean(), y.std()
+        if std <= EPS:
+            if reference["std"] <= EPS:
+                return rgb.copy()
+            raise ValueError("Cannot match a nonzero contrast from a flat background")
+        return mean + (rgb - mean) * (reference["std"] / std)
+
+    if name == "background_color":
+        # Match channel fractions while preserving the sum of background means.
+        color = _statistics(rgb, name, corner_size, geometry)["color"]
+        return rgb * (reference["color"] / color)
+
+    if name == "quadratic":
+        # Fit the exterior only, then evaluate the surface over the entire frame.
+        mask = _background(rgb, geometry, corner_size)
+        terms = _quadratic_terms(mask.shape)
+        beta, _, rank, _ = np.linalg.lstsq(terms[mask], luminance(rgb[mask]), rcond=None)
+        if rank < 6:
+            raise ValueError("Insufficient background for a quadratic fit")
+        offset = reference["mean"] - terms @ beta
+        return rgb + offset[..., None]
+
+    stats = _statistics(rgb, name, corner_size, geometry)
     if name in ("mean", "background"):
         if stats["mean"] <= EPS:
             raise ValueError("Cannot estimate gain from a black region")

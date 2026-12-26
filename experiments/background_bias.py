@@ -1,4 +1,4 @@
-"""Measure full-resolution coin photographs and test what their corners predict."""
+"""Compare background, full image and coin probes on paired five-fold splits."""
 import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -13,13 +13,16 @@ from threadpoolctl import threadpool_limits
 from coin_data.cache import DEFAULT_CACHE, cached_folder, file_info
 from coin_data.dataset import MANIFEST, image_id, read_csv, write_csv
 from coin_data.illumination import correct_illumination, fit_reference, luminance
-from coin_data.preprocess import CORNER_SIZE, coin_mask, extract_corners
+from coin_data.preprocess import CORNER_SIZE, estimate_geometry
 from evaluation.evaluation import metrics
-from experiments.utils.background_features import extract_background_features
+from experiments.utils.background_features import REGIONS, extract_region_features
 
 SOURCES = ("circulation", "production")
-METHODS = ("original", "mean", "mean_std", "rgb", "histogram", "background")
-FEATURES = ("A1", "A2", "A3", "A4", "A5", "combined", "baseline")
+# Each feature has exactly one correction and its own uncorrected baseline.
+PAIRS = {"A1": "background", "A2": "background_std",
+         "A3": "background_color", "A4": "quadratic"}
+METHODS = ("original", *PAIRS.values())
+FEATURES = tuple(PAIRS)
 
 
 def load_rows(manifest=MANIFEST):
@@ -47,39 +50,47 @@ def read_image(root, row):
         return np.array(image.convert("RGB"))
 
 
-def fold_reference(images, folds, held, method):
+def fold_reference(images, folds, held, method, *, geometries=None):
     """Estimate one source's target using only the other four folds."""
-    training = (image for image, fold in zip(images, folds, strict=True) if fold != held)
-    return fit_reference(training, None if method == "original" else method)
+    def training(values):
+        return (v for v, fold in zip(values, folds, strict=True) if fold != held)
+
+    method = None if method == "original" else method
+    selected = None if geometries is None else training(geometries)
+    return fit_reference(training(images), method, geometries=selected)
 
 
-def _measure(rgb, mask, features):
+def _measure(rgb, mask):
     """Keep out-of-range pixels in the measurements. Only previews are clipped."""
     low = (rgb < 0).any(axis=2)
     high = (rgb > 255).any(axis=2)
-    return dict(corner_mean=features["A1"][0], coin_mean=luminance(rgb)[mask].mean(),
+    y = luminance(rgb)
+    return dict(background_mean=y[~mask].mean(), full_mean=y.mean(), coin_mean=y[mask].mean(),
                 below_zero=low.mean(), above_255=high.mean(), outside=(low | high).mean())
 
 
-def _prepare_source(root, rows, folder, workers):
-    # Reuse the original geometry across all six methods, even for very dark defects.
+def _prepare_source(root, rows, folder, workers, methods):
+    # Hold the original rim fixed across corrections and folds.
     images = [read_image(root, row) for row in rows]
-    masks = [np.asarray(coin_mask(Image.fromarray(image)), dtype=bool) for image in images]
+    geometries = [estimate_geometry(image) for image in images]
     folds = np.array([row["fold"] for row in rows])
     source = rows[0]["source"]
 
     def prepare_fold(held):
         measurements = []
-        for method in METHODS:
-            ref = fold_reference(images, folds, held, method)
-            groups = {key: [] for key in FEATURES}
-            for i, image in enumerate(images):
-                rgb = image if method == "original" else correct_illumination(image, method, ref)
-                features = extract_background_features(extract_corners(rgb))
-                for key in FEATURES:
-                    groups[key].append(features[key])
+        for method in methods:
+            ref = fold_reference(images, folds, held, method, geometries=geometries)
+            keys = [key for key, correction in PAIRS.items()
+                    if method == "original" or method == correction]
+            groups = {key: [] for key in keys}
+            for i, (image, geometry) in enumerate(zip(images, geometries, strict=True)):
+                rgb = image if method == "original" else correct_illumination(
+                    image, method, ref, geometry=geometry
+                )
+                for key, values in extract_region_features(rgb, geometry, keys).items():
+                    groups[key].append(values)
                 if folds[i] == held:
-                    stats = _measure(rgb, masks[i], features)
+                    stats = _measure(rgb, geometry.coin_mask)
                     measurements.append(dict(**rows[i], method=method, **stats))
 
             # Keep the training and validation features under the same fitted reference.
@@ -90,17 +101,20 @@ def _prepare_source(root, rows, folder, workers):
         return [row for fold in pool.map(prepare_fold, range(5)) for row in fold]
 
 
-def prepare(root, rows, cache_dir=DEFAULT_CACHE, *, workers=3):
+def prepare(root, rows, cache_dir=DEFAULT_CACHE, *, workers=3, methods=METHODS):
     """Cache fold-specific features, targets and one held-out measurement per image/method."""
     root = Path(root)
-    settings = dict(version=1, methods=METHODS, corner_size=CORNER_SIZE, rows=rows,
+    methods = tuple(methods)
+    if not methods or not set(methods).issubset(METHODS):
+        raise ValueError("Expected one or more supported illumination methods")
+    settings = dict(version=3, regions=REGIONS, methods=methods, corner_size=CORNER_SIZE, rows=rows,
                     files=[file_info(root / row["image_id"]) for row in rows])
 
     def build(folder):
         measured = []
         for source in SOURCES:
             subset = [row for row in rows if row["source"] == source]
-            measured.extend(_prepare_source(root, subset, folder, workers))
+            measured.extend(_prepare_source(root, subset, folder, workers, methods))
         write_csv(folder / "measurements.csv", measured, lineterminator="\n")
 
     return cached_folder(Path(cache_dir) / "background_bias", settings, build)
@@ -113,13 +127,13 @@ def corrected_image(root, row, folder, method):
         return image
     path = folder / f"{row['source']}-{row['fold']}-{method}.npz"
     with np.load(path) as data:
-        ref = {key: data[key] for key in ("mean", "std", "quantiles") if key in data}
+        ref = {key: data[key] for key in ("mean", "std", "color") if key in data}
     return correct_illumination(image, method, ref)
 
 
 def predict_fold(x, y, held):
     """Fit both the scaler and the classifier on training rows only."""
-    model = make_pipeline(StandardScaler(), LogisticRegression(C=1, solver="lbfgs", max_iter=2000))
+    model = make_pipeline(StandardScaler(), LogisticRegression(solver="lbfgs", max_iter=2000))
     model.fit(x[~held], y[~held])
     return model.predict_proba(x[held])[:, 1]
 
@@ -130,28 +144,48 @@ def _scores(y, probability):
     return result
 
 
+def paired_folds(rows, folder, key, region="background"):
+    """Load one source's original and corrected features for the same five splits."""
+    index = REGIONS.index(region)
+    source = rows[0]["source"]
+    folds = np.array([row["fold"] for row in rows])
+    for k in range(5):
+        with (
+            np.load(folder / f"{source}-{k}-original.npz") as before,
+            np.load(folder / f"{source}-{k}-{PAIRS[key]}.npz") as after,
+        ):
+            yield folds == k, before[key][:, index], after[key][:, index]
+
+
 @threadpool_limits.wrap(limits=1)
 def classify(rows, folder):
-    """Fit one corner probe per source, correction, feature group and held-out fold."""
-    if json.loads((folder / "settings.json").read_text())["rows"] != rows:
+    """Fit separate logistic models before and after each matched correction."""
+    settings = json.loads((folder / "settings.json").read_text())
+    if settings.get("regions") != list(REGIONS):
+        raise ValueError("Rebuild the cache for the three-region comparison")
+    if settings["rows"] != rows:
         raise ValueError("Cached photographs or fold assignments differ from the input rows")
+    if "original" not in settings["methods"]:
+        raise ValueError("Paired comparisons require the original photographs")
+
     results = []
     for source in SOURCES:
         subset = [row for row in rows if row["source"] == source]
         folds = np.array([row["fold"] for row in subset])
         y = np.array([row["label"] for row in subset])
-        for method in METHODS:
-            scores = {key: np.empty(len(y)) for key in FEATURES}
-            for k in range(5):
-                held = folds == k
-                with np.load(folder / f"{source}-{k}-{method}.npz") as data:
-                    for key in FEATURES:
-                        scores[key][held] = predict_fold(data[key], y, held)
+        for key, method in PAIRS.items():
+            if method not in settings["methods"]:
+                continue
+            for region in REGIONS:
+                before, after = np.empty(len(y)), np.empty(len(y))
+                for held, raw, corrected in paired_folds(subset, folder, key, region):
+                    before[held] = predict_fold(raw, y, held)
+                    after[held] = predict_fold(corrected, y, held)
 
-            for key, p in scores.items():
-                config = dict(source=source, method=method, features=key)
-                for k in range(5):
-                    held = folds == k
-                    results.append(dict(**config, fold=k, **_scores(y[held], p[held])))
-                results.append(dict(**config, fold="pooled", **_scores(y, p)))
+                for name, scores in (("original", before), (method, after)):
+                    config = dict(source=source, region=region, method=name, features=key)
+                    for k in range(5):
+                        held = folds == k
+                        results.append(dict(**config, fold=k, **_scores(y[held], scores[held])))
+                    results.append(dict(**config, fold="pooled", **_scores(y, scores)))
     return results

@@ -3,9 +3,10 @@ import unittest
 from unittest.mock import patch
 
 import numpy as np
+from PIL import Image, ImageDraw, ImageOps
 
 from coin_data.illumination import correct_illumination, fit_reference, luminance
-from coin_data.preprocess import background_mask, extract_corners
+from coin_data.preprocess import descriptor, estimate_geometry, extract_corners, original_rgb, prepare_rgb
 from experiments.utils.background_features import extract_background_features
 
 
@@ -43,12 +44,10 @@ class BiasPreprocessingTests(unittest.TestCase):
 
         features = extract_background_features(corners)
         luma = 0.299 + 2 * 0.587 + 3 * 0.114
-        expected = [[7.5 * luma], [luma], [1 / 6, 1 / 3], [-10 / 30, -18 / 30, 6 / 30], [4, 0]]
+        expected = [[7.5 * luma], [luma], [1 / 6, 1 / 3], [-10 / 30, -18 / 30, 6 / 30]]
+        self.assertEqual(set(features), {"A1", "A2", "A3", "A4"})
         for i, values in enumerate(expected, 1):
             np.testing.assert_allclose(features[f"A{i}"], values, atol=1e-6)
-        np.testing.assert_allclose(features["combined"], np.concatenate(expected), atol=1e-6)
-        baseline = [[v, 2 * v, 3 * v, 1, 2, 3] for v in levels.ravel()]
-        np.testing.assert_allclose(features["baseline"], np.ravel(baseline))
 
     def test_black_corners_have_finite_features(self):
         features = extract_background_features(np.zeros((4, 4, 4, 3), dtype=np.uint8))
@@ -102,26 +101,91 @@ class BiasPreprocessingTests(unittest.TestCase):
         y, x = np.ogrid[:512, :512]
         coin = (x - 256) ** 2 + (y - 256) ** 2 < 230 ** 2
         corners = ((x < 32) | (x >= 480)) & ((y < 32) | (y >= 480))
-        rgb = np.full((512, 512, 3), 6, dtype=np.uint8)
-        training = np.full_like(rgb, 12)
-        rgb[coin | corners] = 150
-        training[coin | corners] = 60
-        with patch("coin_data.preprocess.coin_mask", return_value=coin):
-            np.testing.assert_array_equal(background_mask(rgb), ~(coin | corners))
-            ref = fit_reference(iter([training]), "B5")
-            result = correct_illumination(rgb, "background", ref)
+        photo = np.where(coin, 150, 6).astype(np.uint8)
+        geometry = estimate_geometry(np.repeat(photo[..., None], 3, axis=2))
+        excluded = geometry.coin_mask | corners
+        np.testing.assert_array_equal(geometry.background_mask, ~excluded)
+        rgb = np.repeat(np.where(excluded, 150, 6)[..., None], 3, axis=2)
+        training = np.repeat(np.where(excluded, 60, 12)[..., None], 3, axis=2)
+        ref = fit_reference([training], "B5", geometries=[geometry])
+        result = correct_illumination(rgb, "background", ref, geometry=geometry)
         np.testing.assert_allclose(result, 2.0 * rgb, rtol=1e-6)
+
+    def test_quadratic_fit_ignores_coin_and_corners(self):
+        axis = np.linspace(-1, 1, 256)
+        x, y = np.meshgrid(axis, axis)
+        surface = 9 + x - 2 * y + x * y - x**2 + 2 * y**2
+        coin = x**2 + y**2 < 0.9**2
+        photo = np.where(coin, 90, 8).astype(np.uint8)
+        geometry = estimate_geometry(np.repeat(photo[..., None], 3, axis=2))
+        background = geometry.background_mask
+        training = np.where(background, 7.5, 200)
+        training = np.repeat(training[..., None], 3, axis=2)
+        ref = fit_reference([training], "quadratic", geometries=[geometry])
+        self.assertAlmostEqual(ref["mean"], 7.5)
+
+        # The fitted offset must extend into the excluded areas without clipping.
+        rgb = np.repeat(surface[..., None], 3, axis=2)
+        rgb[~background] = [0, 127, 255]
+        expected = rgb + (7.5 - surface)[..., None]
+        corrected = correct_illumination(rgb, "quadratic", ref, geometry=geometry)
+        np.testing.assert_allclose(corrected, expected, atol=1e-10)
+        self.assertLess(corrected.min(), 0)
+        self.assertGreater(corrected.max(), 255)
+        with self.assertRaisesRegex(ValueError, "Geometry"):
+            correct_illumination(rgb[:-1], "quadratic", ref, geometry=geometry)
 
     def test_custom_corners_and_fractional_background(self):
         rgb = np.full((12, 12, 3), 3.25)
         rgb[:2, :2] = 200
-        with patch("coin_data.preprocess.coin_mask", return_value=np.zeros((12, 12), bool)):
+        with patch("coin_data.preprocess.coin_circle", return_value=(6, 6, 0)):
             ref = fit_reference([rgb], "background", corner_size=2)
             self.assertAlmostEqual(ref["mean"], 3.25)
             result = correct_illumination(rgb / 2, "B5", ref)
             np.testing.assert_allclose(result, rgb)
             with self.assertRaisesRegex(ValueError, "No background"):
-                background_mask(rgb, corner_size=6)
+                _ = estimate_geometry(rgb, corner_size=6).background_mask
+
+
+class CorrectedGeometryTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.image = Image.new("RGB", (256, 256), (14, 4, 10))
+        draw = ImageDraw.Draw(cls.image)
+        draw.ellipse((13, 13, 242, 242), fill=(235, 140, 80))
+        draw.rectangle((92, 104, 163, 157), fill="black")
+        draw.polygon([(92, 52), (167, 72), (149, 92)], fill=(90, 60, 110))
+        ref, _ = descriptor(cls.image)
+        cls.templates = (np.zeros_like(ref), ref)
+
+    def test_corrected_arrays_keep_the_original_exif_orientation(self):
+        for orientation in range(1, 9):
+            with self.subTest(orientation=orientation):
+                photo = self.image.copy()
+                photo.getexif()[274] = orientation
+                geometry = estimate_geometry(photo)
+                pixels, *_ = prepare_rgb(np.asarray(photo), geometry=geometry)
+                expected = original_rgb(ImageOps.exif_transpose(photo))
+                np.testing.assert_array_equal(pixels, expected)
+
+    def test_reuse_geometry_for_a_corrected_array(self):
+        photo = self.image.rotate(32, Image.Resampling.BICUBIC)
+        geometry = estimate_geometry(photo, self.templates)
+        original, mask, *info = prepare_rgb(photo, self.templates)
+        same, repeated, *metadata = prepare_rgb(np.asarray(photo), geometry=geometry)
+        np.testing.assert_array_equal(same, original)
+        np.testing.assert_array_equal(repeated, mask)
+        self.assertEqual(metadata, info)
+
+        # This array alone has no detectable rim. Use the geometry of the original.
+        dark = np.full((256, 256, 3), [-2.0, 3.6, 258.0])
+        pixels, repeated, *metadata = prepare_rgb(dark, geometry=geometry)
+        np.testing.assert_array_equal(repeated, mask)
+        np.testing.assert_array_equal(pixels[112, 112], [0, 4, 255])
+        self.assertFalse(pixels[~mask].any())
+        self.assertEqual(metadata, info)
+        with self.assertRaisesRegex(ValueError, "same size"):
+            prepare_rgb(dark[:-1], geometry=geometry)
 
 
 if __name__ == "__main__":

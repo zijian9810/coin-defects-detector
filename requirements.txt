@@ -2,6 +2,7 @@
 torch>=2.6
 torchvision
 numpy>=1.26
+pandas>=2.0
 Pillow>=10
 PyYAML
 scipy>=1.13

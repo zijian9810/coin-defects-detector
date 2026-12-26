@@ -13,19 +13,20 @@ from matplotlib.patches import Rectangle
 from sklearn.metrics import average_precision_score, confusion_matrix, roc_auc_score
 
 from coin_data.cache import DEFAULT_CACHE
-from coin_data.dataset import FAMILIES, development_rows, image_id, read_csv, write_csv
+from coin_data.dataset import FAMILIES, MANIFEST, development_rows, image_id, read_csv, write_csv
 from coin_data.preprocess import FACES
 
 from .calibration import cross_fit, fit_threshold, fit_validation_threshold
 
 
-def evaluate(rows, output_dir, *, method, protocol="cross_fit", k=None, m=None, threshold=None, metadata=None):
+def evaluate(rows, output_dir, *, method, protocol="cross_fit", k=None, m=None, threshold=None,
+             metadata=None, manifest=MANIFEST):
     """Apply a decision rule and save predictions, metrics and a confusion matrix."""
     # Check the published split only when scoring CoinDefect6k paths.
     if protocol == "cross_fit" and any(
         folder in str(row.get("image_id", "")) for row in rows for folder in FAMILIES
     ):
-        rows = _match_manifest(rows)
+        rows = _match_manifest(rows, manifest)
     if protocol != "validation" and threshold is not None:
         raise ValueError("A supplied threshold requires protocol='validation'")
     actual = np.array([row["actual"] for row in rows])
@@ -236,9 +237,9 @@ def _add_probe_counts(result, groups):
             result["per_category"][row["category"]] = dict(total=row["n"], misclassified=row["fp"] + row["fn"])
 
 
-def _match_manifest(rows):
-    """Use the published labels and folds, keeping the detector's image order."""
-    remaining = {row["image_id"]: row for row in development_rows()}
+def _match_manifest(rows, manifest=MANIFEST):
+    """Check every label and fold against the complete active manifest."""
+    remaining = {row["image_id"]: row for row in development_rows(manifest)}
     matched = []
     for row in rows:
         name = image_id(row["image_id"])
